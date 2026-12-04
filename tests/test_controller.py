@@ -84,9 +84,10 @@ def test_enrolling_needs_admin_pin(services):
     screen = press(controller, "B001")                   # auto-submits after three digits
     assert controller.state == kc.ENROLL_SCAN and "taylor" in screen.lines[0]
     screen = tap(controller, reader, "04BEEF")
-    assert screen.title == "Card enrolled" and controller.state == kc.IDLE
+    assert screen.title == "Card enrolled" and controller.state == kc.PEOPLE_MENU   # still admin
     assert card_text(reader, "04BEEF")[0].endswith("?id=B001")
-    assert tap(controller, reader, "04BEEF").title == "Welcome, taylor!"
+    screen = tap(controller, reader, "04BEEF")           # mid-admin: a pop-up, menu stays
+    assert screen.toast and screen.title == "taylor signed in"
     assert user["code"] == "B001"
 
 
@@ -142,13 +143,13 @@ def test_admin_adjust_hours(services):
     controller, _reader, users = make(services)
     users.set_admin_pin("2468")
     users.add("taylor", "A")
-    press(controller, "*2468#21A001")
+    press(controller, "!*2468#21A001")
     assert controller.state == kc.ADJUST_AMOUNT
     screen = press(controller, "130")
     assert screen.entry == "130  =  1h 30m"
     screen = press(controller, "A")
     assert screen.title == "Added 1h 30m" and "New season total: 1h 30m" in screen.lines
-    screen = press(controller, "*2468#21A001")
+    screen = press(controller, "!*2468#21A001")
     screen = press(controller, "200B")
     assert screen.tone == "error" and "only has 1h 30m" in screen.lines[0]
     screen = press(controller, "45B")
@@ -160,7 +161,7 @@ def test_admin_who_is_here(services):
     users.set_admin_pin("2468")
     users.enroll_tag("CAFE", users.add("taylor", "D")["id"])
     tap(controller, reader, "CAFE")
-    screen = press(controller, "*2468#23")
+    screen = press(controller, "!*2468#23")
     assert screen.title == "Here now: 1" and screen.rows[0]["name"] == "taylor"
     assert press(controller, "*").title == "Hours"
     assert press(controller, "*").title == "Admin"
@@ -221,19 +222,19 @@ def test_admin_changes_someones_team(services):
     controller, _reader, users = make(services)
     users.set_admin_pin("2468")
     users.add("taylor", "A")
-    screen = press(controller, "*2468#14A001")
+    screen = press(controller, "!*2468#14A001")
     assert controller.state == kc.PICK_TEAM and "Currently: Robot (A001)" in screen.lines
     screen = press(controller, "D")                           # letter keys work too
     assert screen.title == "Team changed" and "Their ID is now D001." in screen.lines
     assert users.get_by_code("D001")["username"] == "taylor"
-    press(controller, "*2468#14D001")
+    press(controller, "!*2468#14D001")
     assert press(controller, "*").title == "Change team: user ID"   # back a step
 
 
 def test_admin_adds_a_user_on_the_screen_keyboard(services):
     controller, reader, users = make(services)
     users.set_admin_pin("2468")
-    press(controller, "*2468#1")
+    press(controller, "!*2468#1")
     screen = press(controller, "1")
     assert screen.title == "Add a person: team" and "2  Impact" in screen.lines
     screen = press(controller, "2")
@@ -246,6 +247,7 @@ def test_admin_adds_a_user_on_the_screen_keyboard(services):
     assert not screen.keyboard
     screen = tap(controller, reader, "04CC")
     assert screen.title == "Card enrolled"
+    press(controller, "!")
     assert controller.handle_card("04CC").title == "Welcome, Sam Lee!"
 
 
@@ -253,7 +255,7 @@ def test_adding_a_user_without_a_card_and_name_errors(services):
     controller, _reader, users = make(services)
     users.set_admin_pin("2468")
     users.add("Sam Lee", "A")
-    press(controller, "*2468#111")
+    press(controller, "!*2468#111")
     assert controller.handle_char("\n").lines[0] == "Type their name first."
     for char in "sam lee\n":
         screen = controller.handle_char(char)
@@ -264,14 +266,14 @@ def test_adding_a_user_without_a_card_and_name_errors(services):
         controller.handle_char(char)
     screen = press(controller, "*")
     assert screen.title == "Alex added" and "Their ID is A002." in screen.lines
-    assert controller.state == kc.IDLE
+    assert controller.state == kc.PEOPLE_MENU
     assert controller.handle_char("x") is None             # ignored outside the name screen
 
 
 def test_admin_closes_the_kiosk_app(services):
     controller, _reader, users = make(services)
     users.set_admin_pin("2468")
-    screen = press(controller, "*2468#36")
+    screen = press(controller, "!*2468#36")
     assert screen.title == "Close the kiosk app?" and not screen.close_app
     assert press(controller, "*").title == "System"
     screen = press(controller, "6#")
@@ -291,7 +293,7 @@ def test_back_arrow_and_team_buttons(services):
     press(controller, "C12")
     assert press(controller, "X").title == "Tap your card"     # back drops what was typed
     assert controller.handle_key("X") is None                  # nothing behind the start screen
-    press(controller, "*2468#")
+    press(controller, "!*2468#")
     assert press(controller, "1").nav == "people"
     assert controller.handle_nav("hours").title == "Hours"     # the side list
     assert controller.handle_nav("bogus") is None

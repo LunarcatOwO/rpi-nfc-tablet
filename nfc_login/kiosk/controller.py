@@ -21,8 +21,11 @@
 #   X    the back arrow (or a swipe in from the left): back one step, whatever is typed
 #   ?    "Search by name" on the admin ID screens and the leaderboard
 #   ~    the start screen's Leaderboard button
+#   !    Sign out of admin (the top bar's button on every admin screen)
 # Admin menu: 1 People, 2 Hours, 3 System (see the *_MENU_LINES below); the side
-# list in those menus jumps between them with handle_nav().
+# list in those menus jumps between them with handle_nav(). One PIN opens an admin
+# session: after each action it goes back to the menu it came from, until Sign out
+# or ADMIN_TIMEOUT seconds without a tap.
 # Names, name searches and Wi-Fi passwords come from the on-screen keyboard via
 # handle_char(). A card tapped while someone is in admin or the leaderboard shows a
 # small pop-up (Screen.toast) and leaves that screen as it was.
@@ -174,6 +177,7 @@ WIFI_FIELDS = {"username": ("username", "Username"),
                "domain": ("domain", "Server domain")}
 MAX_WIFI_LIST = 8
 HERE_PAGE = 8                 # people per page on the admin lists
+ADMIN_TIMEOUT = 120           # an admin session signs out after this long untouched
 INFO_TIMEOUT = 300            # System info is left open longer: it's watched, not touched
 SEARCH_SHOWN = 4              # name search results that fit above the keyboard
 DAY_NAMES_LONG = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
@@ -240,12 +244,19 @@ class Screen:
     # "rank", "key"}]; a row with a "key" is a button sending it.
     rows: list = field(default_factory=list)
     toast: bool = False                 # a pop-up over whatever is showing (card tapped mid-menu)
+    admin: bool = False                 # an admin is signed in: the top bar shows Sign out
 
     @property
     def chime(self) -> str | None:
         """Sound to play when this screen appears (kiosk.html's SOUNDS)."""
         return self.sound or {"success": "success", "warning": "warning",
                               "error": "error"}.get(self.tone)
+
+
+def _ordinal(n: int) -> str:
+    """1 -> "1st", 12 -> "12th", 23 -> "23rd"."""
+    end = "th" if 10 <= n % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
+    return f"{n}{end}"
 
 
 def parse_amount(digits: str) -> int:
@@ -282,6 +293,7 @@ class KioskController:
         write_tags: bool = True,
         result_seconds: float = 6,
         idle_timeout: float = 30,
+        admin_timeout: float = ADMIN_TIMEOUT,
         monotonic: Callable[[], float] = time.monotonic,
         seasons=None,
         system=None,
@@ -299,6 +311,7 @@ class KioskController:
         self.write_tags = write_tags
         self.result_seconds = result_seconds
         self.idle_timeout = idle_timeout
+        self.admin_timeout = admin_timeout
         self.monotonic = monotonic
         self.seasons = seasons      # SeasonService, for "Start a new season"
         self.system = system        # SystemActions: info, Wi-Fi, power
@@ -328,6 +341,9 @@ class KioskController:
         self._last_input = monotonic()
         self._pin_failures = 0
         self._locked_until = 0.0
+        # Admin session: True once the admin PIN is typed, until Sign out or the timeout.
+        self.admin = False
+        self._menu = ADMIN_MENU     # the admin menu last shown: actions go back there
 
     # ------------------------------------------------------------ screens
 
@@ -363,15 +379,36 @@ class KioskController:
         return self.updates is not None and getattr(self.updates, "installing", False)
 
     def _result(self, title, lines, tone, refresh=False) -> Screen:
-        """A result screen that goes back to idle after a few seconds."""
+        """A result screen that goes back by itself after a few seconds (or on a tap):
+        to the start screen, or in an admin session to the menu it came from."""
         return Screen(title, lines, tone, hold_seconds=self.result_seconds,
-                      refresh_leaderboard=refresh, view="result")
+                      refresh_leaderboard=refresh, view="result", admin=self.admin)
 
     def _reset(self) -> None:
-        """Back to idle, forgetting anything typed."""
-        self.state = IDLE
+        """Back to idle (or the admin menu, while signed in), forgetting anything typed."""
+        self.state = self._menu if self.admin else IDLE
         self.buffer = ""
         self.context = {}
+
+    def _sign_out(self) -> Screen:
+        """End the admin session (if any) and show the start screen."""
+        self.admin = False
+        self._menu = ADMIN_MENU
+        self._reset()
+        return self.idle_screen()
+
+    def resume_screen(self, touched: bool = False) -> Screen | None:
+        """What comes back after a result: the start screen, or the admin menu.
+
+        touched: the result was tapped away early, which counts as a touch."""
+        with self._lock:
+            if touched:
+                self._last_input = self.monotonic()
+            if self.state == IDLE:
+                return self.idle_screen()
+            if self.state == BUSY:
+                return None
+            return self._redraw()
 
     def _go(self, state: str, context: dict | None = None) -> Screen:
         """Move to another state with an empty entry, and draw it."""
@@ -509,6 +546,8 @@ class KioskController:
             if self._locked_until > self.monotonic():
                 return self._result("Locked for a minute", ["Too many wrong PINs. Try again soon."],
                                     "error")
+            if key == "!":   # Sign out of admin
+                return self._sign_out() if self.admin else None
             if key == "X":   # the back arrow: one step back, dropping anything typed
                 if self.state == IDLE:
                     return None
@@ -618,12 +657,13 @@ class KioskController:
         with self._lock:
             # The leaderboard gets longer: scrolling it doesn't count as a touch.
             limit = self.idle_timeout * (3 if self.state == BOARD else 1)
+            if self.admin:   # an admin gets longer between taps, then is signed out
+                limit = max(limit, self.admin_timeout)
             if self.state == SYSTEM_INFO:
                 limit = max(limit, INFO_TIMEOUT)
             if (self.state not in (IDLE, BUSY)
                     and self.monotonic() - self._last_input > limit):
-                self._reset()
-                return self.idle_screen()
+                return self._sign_out()
             return None
 
     def _star(self) -> Screen:
@@ -672,8 +712,9 @@ class KioskController:
         if back:
             # Keep what's needed a step back (e.g. the Wi-Fi list); menus start clean.
             return self._go(back, {} if back in MENUS else None)
-        self._reset()
-        return self.idle_screen()
+        if self.admin and self.state != ADMIN_MENU:
+            return self._go(self._menu, {})   # no step back defined: the menu it came from
+        return self._sign_out()   # back from the admin home (the Lock button) signs out
 
     def _idle_key(self, key: str) -> Screen:
         """A key on the start screen: a team letter or digit starts typing an ID."""
@@ -837,6 +878,7 @@ class KioskController:
             self._pin_failures = 0
             if self.context.get("legacy"):  # an admin approving someone picking Mentors
                 return self._set_team(self.context["section"])
+            self.admin, self._menu = True, ADMIN_MENU
             screen = self._go(ADMIN_MENU, {})
             screen.sound = "admin"
             return screen
@@ -845,6 +887,7 @@ class KioskController:
     def _wrong_pin(self) -> Screen:
         """Count a wrong PIN; too many in a row lock the screen for a minute."""
         self._pin_failures += 1
+        self.admin = False   # a wrong PIN inside admin (changing the PIN) signs out too
         self._reset()
         if self._pin_failures >= MAX_PIN_FAILURES:  # stops someone guessing PINs
             self._pin_failures = 0
@@ -914,6 +957,8 @@ class KioskController:
             return self._go(ADMINPIN_OLD, {})
         if key == "9":
             # Nothing stops: cards and typed IDs still sign people in meanwhile.
+            # Signs out of admin, so nobody finds the menus open when it comes back.
+            self.admin = False
             self._reset()
             return Screen("Minimizing the kiosk", [
                 "Card scans still count while it's hidden.",
@@ -998,9 +1043,11 @@ class KioskController:
         if action == "change_code":
             return self._change_code(ctx["user"], ctx["code"], ctx["other"])
         if action == "close_app":
+            self.admin = False
             self._reset()
             return Screen("Closing the kiosk", [self.reopen_hint], "warning", close_app=True)
         if action == "restart_app":
+            self.admin = False
             self._reset()
             return Screen("Restarting the kiosk", ["Back in a few seconds."], "info",
                           restart_app=True)
@@ -1306,6 +1353,9 @@ class KioskController:
         if self.state == BOARD_SEARCH:
             if key == "#":   # Done: back to the leaderboard, showing only the matches
                 return self._go(BOARD, {"query": self.buffer.strip()})
+            if key.isdigit() and 1 <= int(key) <= min(len(found), SEARCH_SHOWN):
+                # A result tapped: the whole leaderboard, scrolled to them and lit up.
+                return self._go(BOARD, {"focus": found[int(key) - 1]["id"]})
             return self._redraw()
         if key == "#" and found:
             key = "1"
@@ -1359,21 +1409,52 @@ class KioskController:
         """The leaderboard: ? searches by name, # shows everyone again."""
         if key == "?":
             return self._go(BOARD_SEARCH, {})
-        if key == "#" and self.context.get("query"):
+        if key == "#" and (self.context.get("query") or self.context.get("focus")):
             return self._go(BOARD, {})
+        query = self.context.get("query")
+        if query and key.isdigit():   # a search result tapped: show them in the whole list
+            found = self._search_users(query)
+            if 1 <= int(key) <= len(found):
+                return self._go(BOARD, {"focus": found[int(key) - 1]["id"]})
         return None
 
-    def _board_rows(self, entries, users: list[dict] | None = None) -> list[dict]:
-        """Leaderboard entries as rows (only those in ``users``, if given)."""
+    def _board_rows(self, entries, users: list[dict] | None = None,
+                    keys: bool = False, focus: int | None = None) -> list[dict]:
+        """Leaderboard entries as rows (only those in ``users``, if given).
+
+        keys: each row is a button (1, 2, ...) that shows that person in the whole
+        list; focus: the user id whose row is lit up and scrolled to."""
+        ranked = sum(1 for e in entries if e.total_seconds)
         if users is not None:
             ids_wanted = [u["id"] for u in users]
             by_id = {e.user_id: e for e in entries}
             entries = [by_id[i] for i in ids_wanted if i in by_id]
-        return [{"name": e.username, "team": e.section,
-                 "rank": e.rank if e.total_seconds else None,   # no time yet: no rank
-                 "sub": f"{e.code}  ·  {self.users.team_name(e.section, short=True)}",
-                 "right": timefmt.format_duration(e.total_seconds) if e.total_seconds
-                 else "No time yet"} for e in entries]
+        rows = []
+        for n, e in enumerate(entries, start=1):
+            sub = f"{e.code}  ·  {self.users.team_name(e.section, short=True)}"
+            if users is not None:   # a search: spell the rank out, it's what they came for
+                sub = (f"Rank {e.rank} of {ranked}  ·  " if e.total_seconds else "") + sub
+            row = {"name": e.username, "team": e.section,
+                   "rank": e.rank if e.total_seconds else None,   # no time yet: no rank
+                   "sub": sub,
+                   "right": timefmt.format_duration(e.total_seconds) if e.total_seconds
+                   else "No time yet"}
+            if keys and n <= 9:
+                row["key"] = str(n)
+            if focus is not None and e.user_id == focus:
+                row["focus"] = True
+            rows.append(row)
+        return rows
+
+    def _rank_line(self, entries, user_id: int) -> str:
+        """"Sam is ranked 2nd of 10" for the leaderboard's top line."""
+        ranked = sum(1 for e in entries if e.total_seconds)
+        for e in entries:
+            if e.user_id == user_id:
+                if not e.total_seconds:
+                    return f"{e.username} has no time yet this season"
+                return f"{e.username} is ranked {_ordinal(e.rank)} of {ranked}"
+        return ""
 
     def _here_list_key(self, key: str) -> Screen | None:
         """# on the "who is here" / "deactivated" lists: next page."""
@@ -1466,6 +1547,7 @@ class KioskController:
                 result = self.updates.install()
             except UpdateError as exc:
                 return self._result("Update not installed", [str(exc)], "error")
+            self.admin = False   # the app restarts: start it signed out
             return Screen("Update installed", [
                 f"Version {result.old} → {result.new}", *result.notes, "",
                 "Restarting the kiosk…",
@@ -1675,7 +1757,10 @@ class KioskController:
 
     def _redraw(self) -> Screen:
         """Build the Screen for the current state, without changing anything."""
+        if self.state in MENUS:
+            self._menu = self.state
         screen = self._draw()
+        screen.admin = self.admin
         if screen.view == "page":   # how the page lays it out, from the state
             screen.view = VIEWS.get(self.state, "page")
         if screen.view == "menu":
@@ -1755,7 +1840,7 @@ class KioskController:
                           entry=self.buffer + "_", keyboard="name", rows=rows)
         if state == BOARD_SEARCH:
             found = self._search_results()
-            rows = self._board_rows(self.attendance.leaderboard(), found[:SEARCH_SHOWN])
+            rows = self._board_rows(self.attendance.leaderboard(), found[:SEARCH_SHOWN], keys=True)
             return Screen("Leaderboard: find a rank", self._search_lines(found), "prompt",
                           entry=self.buffer + "_", keyboard="name", rows=rows)
         if state == BOARD:
@@ -1764,10 +1849,18 @@ class KioskController:
             season = self.attendance.active_season_name()
             if query:
                 found = self._search_users(query)
-                rows = self._board_rows(entries, found)
+                rows = self._board_rows(entries, found, keys=True)
+                top = f"Season {season}  ·  \u201c{query}\u201d: {len(rows)} found"
+                if len(found) == 1:
+                    top = self._rank_line(entries, found[0]["id"]) or top
+                return Screen("Leaderboard", [top, "?  Search again      #  Show everyone"],
+                              "info", rows=rows)
+            focus = ctx.get("focus")
+            if focus is not None:   # one person picked from a search: lit up in the whole list
                 return Screen("Leaderboard", [
-                    f"Season {season}  ·  \u201c{query}\u201d: {len(rows)} found",
-                    "?  Search again      #  Show everyone"], "info", rows=rows)
+                    self._rank_line(entries, focus) or f"Season {season}",
+                    "?  Search again      #  Show everyone"], "info",
+                    rows=self._board_rows(entries, focus=focus))
             people = f"{len(entries)} {'person' if len(entries) == 1 else 'people'}"
             return Screen("Leaderboard", [f"Season {season}  ·  {people}",
                                           "?  Find someone's rank"], "info",

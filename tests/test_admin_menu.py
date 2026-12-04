@@ -146,7 +146,7 @@ def type_text(controller, text):
 
 def test_menus_and_back(services):
     controller, _users, _jobs, _published, _system = make(services)
-    screen = press(controller, "*2468#")
+    screen = press(controller, "!*2468#")
     assert screen.title == "Admin" and screen.lines[0].startswith("1  People")
     assert screen.view == "admin" and "0 here now." in screen.lines[1]
     assert press(controller, "1").title == "People"
@@ -160,7 +160,7 @@ def test_menus_and_back(services):
 
 def test_update_found_installs_and_restarts(services):
     controller, _users, jobs, published, _system = make(services)
-    screen = press(controller, "*2468#32")
+    screen = press(controller, "!*2468#32")
     assert screen.title == "Checking for updates…" and controller.state == kc.BUSY
     assert screen.busy                                       # the windows show a spinner
     assert press(controller, "1*#") is None                  # keys wait for the job
@@ -187,16 +187,16 @@ def test_update_found_installs_and_restarts(services):
 def test_update_errors_and_up_to_date(services):
     updates = FakeUpdates(found=None)
     controller, _users, jobs, published, _system = make(services, updates)
-    press(controller, "*2468#32")
+    press(controller, "!*2468#32")
     jobs.run()
     assert published.pop().title == "Couldn't check for updates"
     updates.found = 0
-    press(controller, "*2468#32")
+    press(controller, "!*2468#32")
     jobs.run()
     screen = published.pop()
     assert screen.title == "Up to date" and "Version abc1234 (2 Oct 2026)" in screen.lines
     updates.found, updates.install_error = 2, "Couldn't apply the update: local changes"
-    press(controller, "*2468#32")
+    press(controller, "!*2468#32")
     jobs.run()
     press(controller, "#")
     jobs.run()
@@ -207,14 +207,14 @@ def test_update_errors_and_up_to_date(services):
 def test_card_tap_during_a_job(services):
     controller, users, jobs, published, _system = make(services)
     users.enroll_tag("04AA", users.add("Taylor", "A")["id"])
-    press(controller, "*2468#32")
+    press(controller, "!*2468#32")
     screen = controller.handle_card("04AA")     # cards always work: a pop-up, the job carries on
     assert screen.toast and screen.title == "Taylor signed in" and controller.state == kc.BUSY
     jobs.run()
     assert published and not published[-1].toast
     press(controller, "XXX")
     controller.updates.found = 2
-    press(controller, "*2468#32")
+    press(controller, "!*2468#32")
     jobs.run()
     press(controller, "#")
     controller.handle_card("04AA")
@@ -224,7 +224,7 @@ def test_card_tap_during_a_job(services):
 
 def test_wifi_password_and_connect(services):
     controller, _users, jobs, published, system = make(services)
-    screen = press(controller, "*2468#33")
+    screen = press(controller, "!*2468#33")
     assert screen.title == "Looking for Wi-Fi…"
     jobs.run()
     screen = published.pop()
@@ -247,7 +247,7 @@ def test_wifi_password_and_connect(services):
     assert screen.title == "Wi-Fi connected" and "IP: 10.0.0.9" in screen.lines
     assert controller.updates.checks == 1                     # online now: check for updates
     controller.updates.automatic = False                      # [updates] turned off
-    press(controller, "*2468#33")
+    press(controller, "!*2468#33")
     jobs.run()
     press(controller, "2")
     jobs.run()
@@ -256,7 +256,7 @@ def test_wifi_password_and_connect(services):
 
 def test_wifi_wrong_password_and_open_network(services):
     controller, _users, jobs, published, system = make(services)
-    press(controller, "*2468#33")
+    press(controller, "!*2468#33")
     jobs.run()
     system.connect_error = "Wrong Wi-Fi password, or the network refused it."
     press(controller, "1")
@@ -271,14 +271,14 @@ def test_wifi_wrong_password_and_open_network(services):
     assert system.connected[-1] == ("Guest", None)
     assert published.pop().title == "Wi-Fi connected"
     system.scan_error = "Wi-Fi setup needs NetworkManager (nmcli), which this Pi doesn't have."
-    press(controller, "*2468#33")
+    press(controller, "!*2468#33")
     jobs.run()
     assert published.pop().lines == [system.scan_error]
 
 
 def test_power_and_app_restart(services):
     controller, _users, jobs, published, system = make(services)
-    screen = press(controller, "*2468#38")
+    screen = press(controller, "!*2468#38")
     assert screen.title == "Shut down the Pi?"
     assert press(controller, "*").title == "System"
     screen = press(controller, "8#")
@@ -286,17 +286,17 @@ def test_power_and_app_restart(services):
     jobs.run()
     assert system.powered == ["poweroff"] and published == []
     system.power_error = "Couldn't restart the Pi: not allowed"
-    press(controller, "*2468#37#")
+    press(controller, "!*2468#37#")
     jobs.run()
     assert published.pop().lines == [system.power_error]
-    screen = press(controller, "*2468#35#")
+    screen = press(controller, "!*2468#35#")
     assert screen.restart_app and controller.state == kc.IDLE
 
 
 def test_system_info(services):
     controller, _users, _jobs, _published, _system = make(services)
     controller.updates.new_commits = 2
-    screen = press(controller, "*2468#31")
+    screen = press(controller, "!*2468#31")
     assert screen.view == "info" and screen.nav == "system"
     assert screen.stats[:3] == [["Host", "kiosk", None], ["IP", "10.0.0.5", None],
                                 ["NFC reader", "simulated reader", None]]
@@ -309,7 +309,7 @@ def test_system_info_refreshes_while_open(services):
     controller.reader_status = lambda: "Working · last card 5s ago"
     shown = []
     assert not controller.refresh_live(shown.append)          # not open: nothing
-    assert press(controller, "*2468#31").stats[-1] == ["Reader", "Working · last card 5s ago", None]
+    assert press(controller, "!*2468#31").stats[-1] == ["Reader", "Working · last card 5s ago", None]
     system.info_lines = lambda: ["Host: kiosk", "IP: 10.0.0.77"]
     assert controller.refresh_live(shown.append)
     assert shown[-1].title == "System info" and ["IP", "10.0.0.77", None] in shown[-1].stats
@@ -325,13 +325,13 @@ def test_system_info_refreshes_while_open(services):
 
 def test_side_list_works_from_system_info(services):
     controller, *_ = make(services)
-    press(controller, "*2468#31")
+    press(controller, "!*2468#31")
     assert controller.handle_nav("people").title == "People"
 
 
 def test_change_the_admin_pin(services):
     controller, users, _jobs, _published, _system = make(services)
-    assert press(controller, "*2468#34").title == "Change admin PIN"
+    assert press(controller, "!*2468#34").title == "Change admin PIN"
     assert press(controller, "2468#").title == "New admin PIN"  # current PIN first
     assert press(controller, "12#").lines[0] == "A PIN needs 4 to 8 digits."
     assert press(controller, "1357#").title == "Type the PIN again"
@@ -344,7 +344,7 @@ def test_change_the_admin_pin(services):
 
 def test_changing_the_admin_pin_needs_the_current_one(services):
     controller, users, _jobs, _published, _system = make(services)
-    press(controller, "*2468#34")
+    press(controller, "!*2468#34")
     assert press(controller, "1111#").title == "Wrong PIN"  # and out of the admin menu
     assert controller.state != kc.ADMINPIN_NEW
     assert users.check_admin_pin("2468")
@@ -353,8 +353,8 @@ def test_changing_the_admin_pin_needs_the_current_one(services):
 def test_sign_someone_in_and_everyone_out(services, clock):
     controller, users, _jobs, _published, _system = make(services)
     users.add("Taylor", "B")
-    assert press(controller, "*2468#22B001").title == "Welcome, Taylor!"
-    screen = press(controller, "*2468#24")
+    assert press(controller, "!*2468#22B001").title == "Welcome, Taylor!"
+    screen = press(controller, "!*2468#24")
     assert screen.title == "Sign everyone out?" and "1 signed in right now." in screen.lines[0]
     clock.advance(minutes=30)
     assert press(controller, "#").title == "Everyone signed out"
@@ -364,7 +364,7 @@ def test_sign_someone_in_and_everyone_out(services, clock):
 def test_remove_someones_cards(services):
     controller, users, _jobs, _published, _system = make(services)
     user = users.add("Taylor", "C")
-    press(controller, "*2468#13C001")
+    press(controller, "!*2468#13C001")
     assert controller.state == kc.UNCARD_ID                    # no cards: say so, stay
     assert controller._redraw().title == "Remove cards: user ID"
     users.enroll_tag("04AA", user["id"])
@@ -380,11 +380,11 @@ def test_rename_and_no_personal_pins(services, clock):
     controller, users, _jobs, _published, _system = make(services)
     users.add("Taylor", "A")
     users.add("Sam Lee", "A")
-    screen = press(controller, "*2468#15A001")
+    screen = press(controller, "!*2468#15A001")
     assert screen.entry == "Taylor_" and screen.keyboard == "name"
     screen = type_text(controller, " jones\n")
     assert screen.title == "Renamed" and "Taylor is now Taylor Jones (A001)." in screen.lines
-    press(controller, "*2468#15A002")
+    press(controller, "!*2468#15A002")
     type_text(controller, "\b" * 7 + "taylor jones\n")
     assert controller.state == kc.RENAME_NAME                  # name taken: keep typing
 
@@ -400,10 +400,10 @@ def test_rename_unchanged_and_long_names(services):
     long_name = "Alexandra Catherine Montgomery-Fitzgerald III"     # 45 letters
     users.add(long_name, "B")
     users.add("Robin", "A")
-    screen = press(controller, "*2468#15A001")
+    screen = press(controller, "!*2468#15A001")
     screen = type_text(controller, "\n")
     assert screen.title == "Name not changed"
-    screen = press(controller, "*2468#15B001")
+    screen = press(controller, "!*2468#15B001")
     assert screen.entry == long_name[:kc.MAX_NAME] + "_"
     assert "shortened" in screen.lines[0]
     assert type_text(controller, "\n").title == "Name not changed"     # not cut short
@@ -412,7 +412,7 @@ def test_rename_unchanged_and_long_names(services):
 
 def test_nothing_else_while_an_update_installs(services):
     controller, users, jobs, published, _system = make(services)
-    press(controller, "*2468#32")
+    press(controller, "!*2468#32")
     jobs.run()
     press(controller, "#")                     # install: runs in the background
     controller.updates.installing = True
@@ -421,11 +421,11 @@ def test_nothing_else_while_an_update_installs(services):
     assert controller.handle_card("04AA").toast   # a card is a pop-up over the install
     controller._reset()                        # (as if the app restarted mid-install)
     for key in "235678":
-        screen = press(controller, "*2468#3" + key)
+        screen = press(controller, "!*2468#3" + key)
         assert screen.tone == "error" and "being installed" in screen.lines[0], key
         assert controller.state == kc.SYSTEM_MENU
         press(controller, "**")
-    assert press(controller, "*2468#31").title == "System info"   # info still works
+    assert press(controller, "!*2468#31").title == "System info"   # info still works
     press(controller, "***")
     controller.updates.installing = False
     jobs.run()
@@ -436,20 +436,21 @@ def test_a_slow_job_doesnt_eat_the_idle_timeout(services):
     now = [0.0]
     controller, _users, jobs, published, _system = make(services)
     controller.monotonic = lambda: now[0]
-    press(controller, "*2468#33")
-    now[0] = 25                                # the scan took 25 s of the 30 s timeout
+    press(controller, "!*2468#33")
+    now[0] = 100                               # the scan took 100 s of the 120 s admin timeout
     jobs.run()
     assert controller.state == kc.WIFI_LIST
-    now[0] = 40
-    assert controller.check_timeout() is None  # 15 s since the list showed
-    now[0] = 56
+    now[0] = 200
+    assert controller.check_timeout() is None  # 100 s since the list showed
+    now[0] = 221
     assert controller.check_timeout().title == "Tap your card"
+    assert not controller.admin                # timed out: signed out of admin
 
 
 def test_setup_reminder_after_an_update(services):
     controller, _users, _jobs, _published, _system = make(services)
     controller.updates.setup_needed = True
-    assert press(controller, "*2468#3").lines[0] == kc.SETUP_REMINDER
+    assert press(controller, "!*2468#3").lines[0] == kc.SETUP_REMINDER
     assert kc.SETUP_REMINDER in press(controller, "1").lines
 
 
@@ -458,17 +459,19 @@ def test_deactivate_and_reactivate(services, clock):
     users.enroll_tag("04AA", users.add("Taylor", "D")["id"])
     controller.handle_card("04AA")
     clock.advance(minutes=20)
-    screen = press(controller, "*2468#16D001")
+    screen = press(controller, "!*2468#16D001")
     assert screen.title == "Deactivate Taylor?"
     assert press(controller, "#").title == "Taylor deactivated"
     assert controller.attendance.currently_signed_in() == []   # signed out first
+    press(controller, "!")                                     # leave admin
     assert controller.handle_card("04AA").tone == "error"
     assert press(controller, "D001").lines[0] == "D001 is deactivated."
     press(controller, "*")
-    screen = press(controller, "*2468#16D001")
+    screen = press(controller, "!*2468#16D001")
     assert screen.title == "Reactivate Taylor?"
     assert press(controller, "#").title == "Taylor reactivated"
     clock.advance(minutes=1)
+    press(controller, "!")
     assert controller.handle_card("04AA").title == "Welcome, Taylor!"
 
 
@@ -480,11 +483,11 @@ def test_start_a_new_season(services, clock):
     controller.seasons.ensure_active()
     current = controller.attendance.active_season_name()
     new = controller.seasons.next_name()
-    screen = press(controller, "*2468#25")
+    screen = press(controller, "!*2468#25")
     assert screen.title == f"Start season {new}?" and screen.tone == "warning"
     assert press(controller, "1111#").title == "Wrong PIN"     # nothing happens
     assert controller.attendance.active_season_name() == current
-    screen = press(controller, "*2468#252468#")
+    screen = press(controller, "!*2468#252468#")
     assert screen.title == "New season started"
     assert controller.attendance.active_season_name() == new
     assert controller.attendance.currently_signed_in() == []
@@ -494,7 +497,7 @@ def test_start_a_new_season(services, clock):
 
 def test_wifi_enterprise_sign_in(services):
     controller, _users, jobs, published, system = make(services)
-    press(controller, "*2468#33")
+    press(controller, "!*2468#33")
     jobs.run()
     screen = press(controller, "3")                           # eduroam: username first
     assert screen.title == "Username for eduroam" and screen.keyboard == "text"
@@ -545,7 +548,7 @@ def test_wifi_enterprise_sign_in(services):
 
 def test_wifi_enterprise_needs_username_and_password(services):
     controller, _users, jobs, _published, system = make(services)
-    press(controller, "*2468#33")
+    press(controller, "!*2468#33")
     jobs.run()
     press(controller, "3")
     type_text(controller, "\n")                              # no username
@@ -563,7 +566,7 @@ def test_wifi_enterprise_needs_username_and_password(services):
 def test_wifi_switched_off_is_switched_on(services):
     controller, _users, jobs, published, system = make(services)
     system.radio_off = True
-    press(controller, "*2468#33")
+    press(controller, "!*2468#33")
     jobs.run()
     assert published.pop().title == "Wi-Fi networks" and not system.radio_off
 
@@ -591,7 +594,7 @@ def test_who_is_here_pages(services, clock):
     for n in range(19):
         users.enroll_tag(f"04{n:02d}", users.add(f"Person {n}", "A")["id"])
         controller.handle_card(f"04{n:02d}")
-    screen = press(controller, "*2468#23")
+    screen = press(controller, "!*2468#23")
     assert screen.title == "Here now: 19" and screen.view == "list" and len(screen.rows) == 8
     assert screen.rows[0]["sub"] == "A001  ·  Robot" and screen.rows[0]["right"].startswith("since ")
     assert screen.lines == ["Page 1 of 3", "#  Next page"]
@@ -603,7 +606,7 @@ def test_who_is_here_pages(services, clock):
 
 def test_list_deactivated_people(services):
     controller, users, _jobs, _published, _system = make(services)
-    screen = press(controller, "*2468#17")
+    screen = press(controller, "!*2468#17")
     assert screen.title == "Deactivated: 0" and screen.lines[0] == "Nobody"
     assert press(controller, "*").title == "People"
     for n in range(10):
@@ -620,7 +623,7 @@ def test_list_deactivated_people(services):
 
 def test_minimize_keeps_the_kiosk_running(services):
     controller, users, _jobs, _published, _system = make(services)
-    assert "9  Minimize the kiosk app" in press(controller, "*2468#3").lines
+    assert "9  Minimize the kiosk app" in press(controller, "!*2468#3").lines
     screen = press(controller, "9")
     assert screen.minimize_app and not screen.close_app and controller.state == kc.IDLE
     users.enroll_tag("04AA", users.add("Taylor", "D")["id"])
@@ -629,7 +632,7 @@ def test_minimize_keeps_the_kiosk_running(services):
 
 def test_past_seasons(services, clock):
     controller, users, _jobs, _published, _system = make(services)
-    screen = press(controller, "*2468#26")
+    screen = press(controller, "!*2468#26")
     assert screen.title == "Past seasons: 0" and screen.lines[0].startswith("None yet")
     press(controller, "***")
     taylor = users.add("Taylor", "B")
@@ -643,7 +646,7 @@ def test_past_seasons(services, clock):
     clock.advance(days=300)
     controller.seasons.start_new("2027")
     users.set_active(taylor["code"], False)                     # left the team since: still listed
-    screen = press(controller, "*2468#26")
+    screen = press(controller, "!*2468#26")
     assert screen.title == "Past seasons: 1" and screen.lines[0].startswith(f"1  {first}  Sep 2026")
     screen = press(controller, "1")
     assert screen.title == f"Season {first}: 1 person"

@@ -46,7 +46,7 @@ def test_find_someone_by_name_and_edit_an_imported_person(services, db):
     users.add("Alex Chen", "A")
     users.add("Sam Rivera", "B")
     add_imported(db, "Avery Santos", 1)
-    screen = press(controller, "*2468#18")
+    screen = press(controller, "!*2468#18")
     assert controller.state == kc.NAME_SEARCH and screen.keyboard == "name"
     screen = type_text(controller, "a")
     assert [r["name"] for r in screen.rows] == ["Alex Chen", "Avery Santos", "Sam Rivera"]
@@ -69,7 +69,7 @@ def test_find_someone_by_name_and_edit_an_imported_person(services, db):
 def test_search_by_name_from_an_id_screen(services):
     controller, users, *_ = make(services)
     users.add("Quinn Foster", "C")
-    screen = press(controller, "*2468#12")                       # Enroll a card: user ID
+    screen = press(controller, "!*2468#12")                       # Enroll a card: user ID
     assert "?  Search by name" in screen.lines
     press(controller, "?")
     type_text(controller, "qu")
@@ -82,7 +82,7 @@ def test_deactivated_people_only_found_where_it_makes_sense(services):
     controller, users, *_ = make(services)
     robin = users.add("Robin Alder", "B")
     users.set_active(robin["code"], False)
-    press(controller, "*2468#12?")
+    press(controller, "!*2468#12?")
     assert type_text(controller, "rob").rows == []
     press(controller, "XX6?")                                    # Deactivate / reactivate
     screen = type_text(controller, "rob")
@@ -110,10 +110,58 @@ def test_leaderboard_screen_and_rank_search(services, clock):
     assert press(controller, "X").view == "idle"
 
 
+def test_rank_search_says_your_rank_and_finds_you_in_the_list(services):
+    controller, users, *_ = make(services)
+    alex, sam = users.add("Alex Chen", "A"), users.add("Sam Rivera", "B")
+    users.add("Jordan Lee", "C")
+    controller.attendance.adjust(alex["id"], 3600)
+    controller.attendance.adjust(sam["id"], 7200)
+    press(controller, "~?")
+    screen = type_text(controller, "alex")
+    assert screen.rows[0]["sub"].startswith("Rank 2 of 2") and screen.rows[0]["key"] == "1"
+    screen = controller.handle_char("\n")                      # Done: the match, rank spelled out
+    assert screen.lines[0] == "Alex Chen is ranked 2nd of 2"
+    screen = press(controller, "1")                             # tap them: the whole list, lit up
+    assert len(screen.rows) == 3 and screen.rows[1].get("focus") and screen.lines[0].startswith("Alex")
+    press(controller, "?")
+    type_text(controller, "jordan")
+    screen = press(controller, "1")                             # straight from the search
+    assert screen.lines[0] == "Jordan Lee has no time yet this season"
+    assert kc._ordinal(1) == "1st" and kc._ordinal(12) == "12th" and kc._ordinal(23) == "23rd"
+
+
+def test_admin_session_does_several_things_until_sign_out_or_timeout(services):
+    controller, users, *_ = make(services)
+    users.add("Taylor Kim", "A")
+    now = [0.0]
+    controller.monotonic = lambda: now[0]
+    assert press(controller, "*2468#").title == "Admin" and controller.admin
+    screen = press(controller, "24")                            # Hours > Sign everyone out
+    screen = press(controller, "#")
+    assert screen.view == "result" and screen.admin
+    assert controller.state == kc.HOURS_MENU                     # back to its menu, no PIN
+    assert controller.resume_screen().title == "Hours"
+    screen = press(controller, "2A001")                          # a second action, same PIN
+    assert screen.title.startswith("Welcome") and controller.state == kc.HOURS_MENU
+    now[0] = 119
+    assert controller.check_timeout() is None                    # under 2 minutes untouched
+    press(controller, "X")                                       # a tap resets the timer
+    now[0] = 230
+    assert controller.check_timeout() is None and controller.state == kc.ADMIN_MENU
+    assert press(controller, "!").view == "idle" and not controller.admin   # Sign out
+    assert controller.state == kc.IDLE
+    press(controller, "*2468#")
+    now[0] = 400
+    assert controller.check_timeout().view == "idle" and not controller.admin
+    press(controller, "*2468#X")                                 # back from the admin home
+    assert controller.state == kc.IDLE and not controller.admin
+    assert press(controller, "!") is None                        # nothing to sign out of
+
+
 def test_a_card_mid_menu_is_a_popup(services, db):
     controller, users, *_ = make(services)
     users.enroll_tag("04AA", users.add("Taylor Kim", "A")["id"])
-    press(controller, "*2468#1")
+    press(controller, "!*2468#1")
     screen = controller.handle_card("04AA")
     assert screen.toast and screen.title == "Taylor Kim signed in"
     assert controller.state == kc.PEOPLE_MENU                    # the menu stays
@@ -131,10 +179,10 @@ def test_cards_dont_keep_an_admin_menu_open(services):
     users.enroll_tag("04AA", users.add("Taylor Kim", "A")["id"])
     now = [0.0]
     controller.monotonic = lambda: now[0]
-    press(controller, "*2468#")
-    now[0] = 25
+    press(controller, "!*2468#")
+    now[0] = 100
     controller.handle_card("04AA")
-    now[0] = 31
+    now[0] = 121                     # 121 s since the last tap, though a card came at 100
     assert controller.check_timeout().view == "idle"
 
 
@@ -145,7 +193,7 @@ def test_scheduled_sign_out(services, db, clock):
     alex = users.add("Alex Chen", "A")
     sam = users.add("Sam Rivera", "B")
     clock.now = clock.now.replace(hour=15, minute=0)
-    press(controller, "*2468#27#2100#")                          # 21:00, keep their hours
+    press(controller, "!*2468#27#2100#")                          # 21:00, keep their hours
     press(controller, "#")
     press(controller, "#1530#B")                                 # 15:30, drop them
     assert schedule.times() == [("15:30", False), ("21:00", True)]
@@ -209,7 +257,7 @@ def test_sign_in_blocks(services, db, clock):
     controller.attendance.sign_in_blocks = blocks
     users.enroll_tag("04AA", users.add("Alex Chen", "A")["id"])
     clock.now = clock.now.replace(hour=8, minute=0)              # Tuesday 1 Sep 2026
-    press(controller, "*2468#28#0900#1500#")                     # 09:00-15:00, Mon-Fri
+    press(controller, "!*2468#28#0900#1500#")                     # 09:00-15:00, Mon-Fri
     screen = press(controller, "7")                              # add Sunday
     assert "✓  Sunday" in screen.lines[7]
     press(controller, "#")
@@ -222,11 +270,11 @@ def test_sign_in_blocks(services, db, clock):
     screen = controller.handle_card("04AA")
     assert screen.title == "Signing in is closed" and "from 09:00 to 15:00" in screen.lines[0]
     assert "closed until 15:00" in controller.idle_screen().lines[0]
-    press(controller, "*2468#22A001")                            # admins still can
-    assert controller.state == kc.IDLE and controller.attendance.user_stats(
+    press(controller, "!*2468#22A001")                            # admins still can
+    assert controller.state == kc.HOURS_MENU and controller.attendance.user_stats(
         users.get_by_code("A001")["id"]).signed_in
     press(controller, "XXX")
-    press(controller, "*2468#22A001")                            # signed out again
+    press(controller, "!*2468#22A001")                            # signed out again
     press(controller, "XXX")
     clock.advance(days=4)                                        # Saturday: no block
     assert controller.handle_card("04AA").title.startswith("Welcome")
@@ -251,7 +299,7 @@ def test_delete_someone_from_their_page(services, db, clock):
     clock.advance(hours=2)
     controller.handle_card("04JO")
     controller.attendance.adjust(jo["id"], 600, "test")
-    press(controller, "*2468#18")
+    press(controller, "!*2468#18")
     type_text(controller, "jo")
     screen = press(controller, "1")
     assert "8  Delete" in screen.lines
@@ -277,7 +325,7 @@ def test_delete_works_on_a_deactivated_person(services):
     controller, users, *_ = make(services)
     users.add("Robin Alder", "B")
     users.set_active("B001", False)
-    press(controller, "*2468#18")
+    press(controller, "!*2468#18")
     type_text(controller, "rob")
     press(controller, "1")
     press(controller, "8")
@@ -307,7 +355,7 @@ def test_change_id_to_a_free_one_keeps_cards_and_hours(services, db, clock):
     controller.handle_card("04JO")
     clock.advance(hours=2)
     controller.handle_card("04JO")
-    press(controller, "*2468#18")
+    press(controller, "!*2468#18")
     type_text(controller, "jo")
     press(controller, "1")
     screen = press(controller, "9")
@@ -326,6 +374,7 @@ def test_change_id_to_a_free_one_keeps_cards_and_hours(services, db, clock):
     moved = users.get(jo["id"])
     assert moved["code"] == "A012" and moved["section"] == "A"
     clock.advance(minutes=1)
+    press(controller, "!")
     assert controller.handle_card("04JO").title == "Welcome, Jo Park!"   # card still theirs
     assert services[0].user_stats(jo["id"]).total_seconds >= 2 * 3600    # hours too
 
@@ -336,7 +385,7 @@ def test_change_id_to_a_taken_one_offers_a_swap(services, db):
     kim = users.add("Kim Lee", "B")                              # B001
     users.enroll_tag("04JO", jo["id"])
     users.enroll_tag("04KI", kim["id"])
-    press(controller, "*2468#18")
+    press(controller, "!*2468#18")
     type_text(controller, "jo")
     press(controller, "1")
     press(controller, "9")

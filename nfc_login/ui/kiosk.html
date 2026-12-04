@@ -64,7 +64,7 @@ header.backable { padding-left: 12px; }
   display: grid; place-items: center; padding: 0; transition: transform .08s, background-color .12s; }
 .ib:active, .press:active { transform: scale(.94); }
 #back, #gear, #lock { display: none; }
-header.backable #back, header.idle #gear, header.admin #lock { display: grid; }
+header.backable #back, header.idle #gear, header.admin #lock, header.signed #lock { display: grid; }
 header.admin #back { display: none; }
 #lock { width: auto; padding: 0 18px; display: none; gap: 8px; font: 600 17px var(--sans); grid-auto-flow: column; }
 .brand { flex: 1; min-width: 0; font-size: 20px; font-weight: 700; display: flex; align-items: center; gap: 10px;
@@ -97,6 +97,12 @@ body.railed #rail { display: flex; }
 .view { flex: 1; min-height: 0; display: flex; flex-direction: column; animation: rise .28s var(--ease); }
 .scroll { overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: none; }
 .scroll::-webkit-scrollbar { display: none; }
+/* Lists scroll by dragging (see "drag to scroll"), so the browser mustn't pan them itself. */
+.scroll, #list { touch-action: none; }
+/* A soft fade at an edge that has more to scroll to. */
+.fade-b { mask-image: linear-gradient(#000 calc(100% - 44px), transparent); }
+.fade-t { mask-image: linear-gradient(transparent, #000 44px); }
+.fade-t.fade-b { mask-image: linear-gradient(transparent, #000 44px, #000 calc(100% - 44px), transparent); }
 p { margin: 0; }
 
 /* hero: the start screen, "tap the new card", and busy screens */
@@ -132,6 +138,7 @@ p { margin: 0; }
 .result .ring.small { border-radius: 28px; background: color-mix(in srgb, var(--accent) 12%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent), 0 0 60px -10px var(--accent); }
 .result p { color: var(--soft); font-size: 20px; }
+.result p.skip { position: absolute; bottom: 18px; left: 0; right: 0; max-width: none; font-size: 15px; color: var(--muted); }
 /* stats share their borders, like a table */
 .stats { display: flex; gap: 1px; width: 100%; max-width: 560px; background: var(--line); border: 1px solid var(--line);
   border-radius: 14px; overflow: hidden; }
@@ -311,6 +318,8 @@ body.idle #side { display: flex; }
   border: 0; text-align: left; font: inherit; color: inherit; min-height: 62px; }
 button.prow { transition: background-color .12s; }
 button.prow:active { background: var(--key); }
+.prow.focus { background: color-mix(in srgb, var(--info) 18%, var(--panel)); box-shadow: inset 4px 0 0 var(--info); }
+.prow.focus .rank, .prow.focus .tm { color: var(--info); }
 .prow .av { width: 40px; height: 40px; font-size: 17px; }
 .prow .rank { width: 40px; font-size: 18px; }
 .prow .rank.r1 { color: var(--info); font-size: 22px; } .prow .rank.r2 { color: var(--soft); font-size: 22px; } .prow .rank.r3 { color: var(--muted); font-size: 22px; }
@@ -454,7 +463,7 @@ body:is(.idle, .scanning):not(.boxed):not([data-reader="off"]) #reader { display
   <span class="chip season" id="season"></span>
   <span class="chip update" id="update"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 2v8M4.5 6.5 8 10l3.5-3.5M2.5 13.5h11"/></svg>Update</span>
   <span class="clock" id="clock"></span>
-  <button class="ib press" id="lock"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Lock</button>
+  <button class="ib press" id="lock"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Sign out</button>
   <button class="ib press" id="gear" aria-label="Admin"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
 </header>
 <main id="main">
@@ -755,13 +764,15 @@ function drawBar(s) {
   const bar = $("bar"), v = s.view;
   bar.className = "";
   let title = s.title;
-  if (v === "idle" || v === "result") title = BRAND;
+  if (v === "result" && s.admin) title = "Admin";
+  else if (v === "idle" || v === "result") title = BRAND;
   else if (v === "admin") title = "Admin";
   else if (v === "menu") title = "Admin  ·  " + s.title;
   else if (v === "scan") title = "Admin";
   if (v === "idle") bar.classList.add("idle");
   else if (v === "admin") bar.classList.add("admin");
   else if (v !== "result" && !s.busy) bar.classList.add("backable");
+  if (s.admin && !s.busy) bar.classList.add("signed");   // Sign out, on every admin screen
   $("htitle").textContent = title;
 }
 
@@ -793,7 +804,12 @@ function showScreen(s) {
   if (!fresh && s.view === "info" && patchInfo(view)) return;   // live numbers, changed in place
   if (!fresh) view.style.animation = "none";   // the same screen, updated: no slide
   $("content").replaceChildren(view);
-  requestAnimationFrame(() => view.querySelectorAll("[data-w]").forEach(m => { m.style.width = m.dataset.w; }));
+  requestAnimationFrame(() => {
+    view.querySelectorAll("[data-w]").forEach(m => { m.style.width = m.dataset.w; });
+    const me = view.querySelector(".prow.focus");   // someone picked from a rank search
+    if (me) me.scrollIntoView({ block: "center" });
+    fades();
+  });
   holdBar(fresh ? s.hold : undefined);
 }
 
@@ -831,7 +847,8 @@ function personRows(rows, opts = {}) {
       h("div.nm", {}, r.name, h("div", {}, r.sub)),
       r.right ? h("span.tm", {}, r.right) : null,
       r.key ? icon("chev", 20, "#64748b") : null];
-    return r.key ? h("button.prow", { on: () => sendKey(r.key) }, kids) : h("div.prow", {}, kids);
+    const cls = r.focus ? ".focus" : "";
+    return r.key ? h(`button.prow${cls}`, { on: () => sendKey(r.key) }, kids) : h(`div.prow${cls}`, {}, kids);
   }));
 }
 // The whole leaderboard (or the people a search found), with Search on top.
@@ -979,7 +996,8 @@ function drawResult(s) {
   const ic = { success: "check", error: "cross", warning: "warn" }[s.tone] || "check";
   return h("div.hero.result", {},
     h("div.ring.small", {}, icon(ic, 64, "var(--accent)", 3)),
-    h("h1", {}, s.title), s.lines.map(l => textP(l)), statCards(s.stats));
+    h("h1", {}, s.title), s.lines.map(l => textP(l)), statCards(s.stats),
+    s.hold ? h("p.skip", {}, "Tap anywhere to continue") : null);
 }
 function drawAdmin(s) {
   const bl = blocks(s.lines);
@@ -1199,7 +1217,7 @@ function renderSide() {
     return row;
   }));
 }
-function selectTab(t) { if (t !== tab) { tab = t; tapSound(); renderSide(); $("list").scrollTop = 0; auto.since = performance.now(); } }
+function selectTab(t) { if (t !== tab) { tab = t; tapSound(); renderSide(); $("list").scrollTop = 0; auto.since = performance.now(); fades(); } }
 
 // A list longer than the panel scrolls by itself (20 px a second, resting 3 s at each
 // end). Touching it pauses that for 20 s.
@@ -1220,6 +1238,69 @@ function autoScroll(now) {
 }
 requestAnimationFrame(autoScroll);
 for (const type of ["pointerdown", "wheel"]) $("list").addEventListener(type, () => { auto.pausedUntil = performance.now() + 20000; }, { passive: true });
+
+// ---------------------------------------------------------------- drag to scroll
+// The Pi's touchscreen can arrive as a mouse, which can't scroll a list by itself, so
+// every list scrolls by dragging it (and glides on a little after a flick), whatever
+// the input. A drag isn't a tap: the click after it is swallowed.
+let drag = null, draggedAt = 0, glideId = 0;
+document.addEventListener("pointerdown", e => {
+  glideId++;   // a touch stops a glide
+  const box = e.target.closest(".scroll, #list");
+  if (!box || box.scrollHeight <= box.clientHeight + 1) return;
+  drag = { box, id: e.pointerId, y: e.clientY, top: box.scrollTop, last: e.clientY, t: e.timeStamp, v: 0, moved: false };
+}, true);
+document.addEventListener("pointermove", e => {
+  if (!drag || e.pointerId !== drag.id) return;
+  const dy = e.clientY - drag.y;
+  if (!drag.moved && Math.abs(dy) < 8) return;   // small wobbles are still a tap
+  drag.moved = true;
+  drag.box.scrollTop = drag.top - dy;
+  const dt = Math.max(e.timeStamp - drag.t, 1);
+  drag.v = 0.7 * (drag.last - e.clientY) / dt + 0.3 * drag.v;   // px per ms
+  drag.last = e.clientY; drag.t = e.timeStamp;
+}, true);
+function endDrag(e) {
+  if (!drag || e.pointerId !== drag.id) return;
+  if (drag.moved) {
+    draggedAt = performance.now();
+    if (e.timeStamp - drag.t < 80) glide(drag.box, drag.v);   // still moving when let go
+  }
+  drag = null;
+}
+document.addEventListener("pointerup", endDrag, true);
+document.addEventListener("pointercancel", endDrag, true);
+document.addEventListener("click", e => {
+  if (performance.now() - draggedAt < 350) { e.stopPropagation(); e.preventDefault(); }
+}, true);
+function glide(box, v) {
+  const id = ++glideId;
+  let last = performance.now();
+  const step = now => {
+    if (id !== glideId || Math.abs(v) < 0.02) return;
+    const dt = Math.min(now - last, 50); last = now;
+    box.scrollTop += v * dt;
+    v *= Math.pow(0.996, dt);
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+// Fade the edges of a list that has more above or below.
+function fades() {
+  document.querySelectorAll(".scroll, #list").forEach(box => {
+    const max = box.scrollHeight - box.clientHeight;
+    box.classList.toggle("fade-t", max > 1 && box.scrollTop > 4);
+    box.classList.toggle("fade-b", max > 1 && box.scrollTop < max - 4);
+  });
+}
+document.addEventListener("scroll", fades, true);
+window.addEventListener("resize", fades);
+
+// A result screen goes back by itself; a tap anywhere (but the top bar) skips the wait.
+document.addEventListener("click", e => {
+  if (shown && shown.view === "result" && shown.hold && !e.target.closest("#bar, #toasts, #sim"))
+    post("/skip");
+});
 
 // ---------------------------------------------------------------- swipes
 // Swiping in from the left edge goes back (like the arrow); swiping the side list
@@ -1247,11 +1328,12 @@ async function loadSide() {
     $("sim").classList.toggle("on", side.simulated);
     $("update").classList.toggle("on", side.update);
     renderSide();
+    fades();
     if (first && shown && shown.view !== "dialog") showScreen({ ...shown, sound: null });   // team names and colours arrived
   } catch (e) { /* the event stream shows the offline notice */ }
 }
 $("back").onclick = () => sendKey("X");
-$("lock").onclick = () => sendKey("X");
+$("lock").onclick = () => sendKey("!");   // Sign out of admin
 $("gear").onclick = () => sendKey("*");
 $("tab-here").onclick = () => selectTab("here");
 $("tab-board").onclick = () => selectTab("board");

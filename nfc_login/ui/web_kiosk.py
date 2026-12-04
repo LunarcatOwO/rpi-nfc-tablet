@@ -42,7 +42,7 @@ log = logging.getLogger(__name__)
 PAGE = Path(__file__).with_name("kiosk.html")
 SOUNDS = Path(__file__).with_name("sounds")   # sign-in, error... wav files the page plays
 FONTS = Path(__file__).with_name("fonts")     # Roboto + Roboto Mono, bundled so the kiosk works offline
-KEYS = set("0123456789*#?~ABCDEFGHIJKLMNOPQRSTUVWXYZ")  # every key a button can send (X = back)
+KEYS = set("0123456789*#?~!ABCDEFGHIJKLMNOPQRSTUVWXYZ")  # every key a button can send (X = back, ! = admin sign out)
 RESTART_DELAY_SECONDS = 2.5      # time to read "Restarting..." first
 LIVE_SECONDS = 2                 # System info refreshes this often while it's open
 
@@ -150,10 +150,23 @@ class WebKiosk:
         """Queue a tap on the admin menus' side list."""
         self._keys.put(("nav", menu))
 
+    def skip(self) -> None:
+        """A tap on a result screen: don't wait for it, go back now."""
+        self._keys.put(("skip",))
+
     def _key_loop(self) -> None:
         while True:
             key = self._keys.get()  # waits for the next key
             try:
+                if key == ("skip",):
+                    # Only while a result is still up (a card scan may have replaced it).
+                    with self._lock:
+                        waiting = self._revert_at is not None and self._screen.view == "result"
+                        self._revert_at = None if waiting else self._revert_at
+                    screen = self.controller.resume_screen(touched=True) if waiting else None
+                    if screen:
+                        self.publish(screen, sound=False)
+                    continue
                 if isinstance(key, tuple) and key[0] == "nav":
                     screen = self.controller.handle_nav(key[1])
                 elif isinstance(key, tuple):  # ("char", c) from the on-screen keyboard
@@ -184,8 +197,12 @@ class WebKiosk:
                     continue
                 with self._lock:
                     due = self._revert_at is not None and time.monotonic() >= self._revert_at
-                if due and self.controller.state == "idle":
-                    self.publish(self.controller.idle_screen(), sound=False)
+                    if due:
+                        self._revert_at = None
+                if due:   # back to the start screen, or the admin menu in an admin session
+                    screen = self.controller.resume_screen()
+                    if screen:
+                        self.publish(screen, sound=False)
             except Exception:
                 log.exception("kiosk tick failed")
 
@@ -265,7 +282,7 @@ def screen_json(screen: Screen, sound: bool = True) -> dict:
             "busy": screen.busy, "hold": screen.hold_seconds,
             "view": screen.view, "nav": screen.nav, "person": screen.person,
             "stats": [list(s) for s in screen.stats], "rows": screen.rows,
-            "sound": screen.chime if sound else None}
+            "admin": screen.admin, "sound": screen.chime if sound else None}
 
 
 def keyboard_mode(screen: Screen) -> str | None:
@@ -335,6 +352,9 @@ def make_handler(kiosk: WebKiosk):
                 self._json({"ok": True})
             elif path == "/nav" and form.get("menu") in ("people", "hours", "system"):
                 kiosk.nav(form["menu"])
+                self._json({"ok": True})
+            elif path == "/skip":
+                kiosk.skip()
                 self._json({"ok": True})
             elif path == "/type" and _typed(form.get("char", "")):
                 kiosk.type_char(_typed(form["char"]))

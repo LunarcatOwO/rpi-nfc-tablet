@@ -69,11 +69,15 @@ restart the app.
 - **Sign in or out:** hold your card on the reader.
 - **No card:** tap **No card? Type my ID**, tap your team, then type your number
   (mentors and captains type just the number). Check it's you, then tap **Sign in**.
+  The welcome / goodbye screen goes away by itself; tap anywhere to skip it.
 - **Back:** the arrow at the top left, or swipe in from the left edge of the screen.
 - **Here now / Leaderboard:** tap the tabs, or swipe the list sideways.
 - **Leaderboard screen:** tap **Leaderboard** on the start screen for everyone's
-  rank, then **Find someone's rank** to search by name.
-- **Admin:** the gear at the top right, then the admin PIN.
+  rank, then **Find someone's rank** to search by name. Results say your rank;
+  tap one to see yourself lit up in the whole list. Lists scroll by dragging.
+- **Admin:** the gear at the top right, then the admin PIN. You stay signed in to
+  do as many things as you like (each one goes back to its menu) until you tap
+  **Sign out**, or nobody touches the screen for 2 minutes.
 
 Admin has three parts. **People**: add, enroll cards, remove cards, change team,
 rename, deactivate, list deactivated, and find someone by name (their page has

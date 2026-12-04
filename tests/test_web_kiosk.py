@@ -72,6 +72,19 @@ def test_keys_and_taps_reach_the_kiosk(kiosk):
     assert side["sounds"] and side["tap_sounds"] and side["reader_side"] == "left"
 
 
+def test_a_tap_skips_the_result_screen(kiosk):
+    kiosk, users, base = kiosk
+    users.enroll_tag("04AA", users.add("taylor", "B")["id"])
+    q = kiosk.listen()
+    post(base + "/tap", "uid=04AA")
+    assert next_screen(q, "Welcome, taylor!")["hold"]
+    post(base + "/skip", "")
+    assert next_screen(q, "Tap your card", timeout=2)["view"] == "idle"   # not the 6 s wait
+    post(base + "/skip", "")                     # nothing to skip: nothing happens
+    post(base + "/key", "key=~")
+    assert next_screen(q, "Leaderboard")
+
+
 def test_other_web_pages_cant_press_keys(kiosk):
     _kiosk, _users, base = kiosk
     for headers in ({"Origin": "http://evil.example"}, {"Host": "evil.example"}):
@@ -87,7 +100,7 @@ def test_screen_keyboard_types_a_name(kiosk):
     kiosk, users, base = kiosk
     users.set_admin_pin("2468")
     q = kiosk.listen()
-    for key in "*2468#113":     # admin menu, People, Add a person, team 3
+    for key in "!*2468#113":     # admin menu, People, Add a person, team 3
         post(base + "/key", f"key={key}")
     assert next_screen(q, "Add a person  ·  Sustainability")["keyboard"] == "name"
     for char in ["r", "i", "v", "back", "x"]:
