@@ -104,6 +104,16 @@ For the command-line admin tool, run `.venv/bin/python -m nfc_login.admin --help
 Old cards from [aesom-e/attendance](https://github.com/aesom-e/attendance) keep
 working. Bring over that system's data with `admin import-legacy --help`.
 
+### If it freezes or goes black
+
+The app restarts a kiosk program that stops answering for 30 s, and reloads the
+screen if it crashes. Either way it's written down in `logs/` in the repo folder,
+which survives a reboot: `app.log` (what the app saw), `kiosk.log` (the kiosk's
+log, with temperature, free memory and power flags every 5 minutes) and
+`crash.log` (what the kiosk was doing when it froze). Also check
+`vcgencmd get_throttled` (anything but `0x0` means the power supply dipped or it
+got hot) and `journalctl -b -1 -k | tail -50` for the boot before a reboot.
+
 ## Try it without hardware
 
 ```bash

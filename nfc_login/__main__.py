@@ -20,6 +20,7 @@ import logging
 import os
 import sys
 
+from nfc_login import diagnostics
 from nfc_login.app import build_services
 from nfc_login.config import load_config
 from nfc_login.hardware import create_reader
@@ -47,6 +48,7 @@ def main() -> None:
 
     logging.basicConfig(level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    diagnostics.start()   # logs/kiosk.log, crash dumps, temperature/memory/power notes
     config = load_config(args.config)
     if args.simulate:  # the command line wins over config.toml
         config.hardware["mode"] = "simulated"

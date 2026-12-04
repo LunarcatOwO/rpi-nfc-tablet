@@ -64,6 +64,20 @@ let logTail = [];               // last lines of the kiosk's log, shown when it 
 let steps = [];                 // the boot checklist on the status screen
 let ready = false;              // the kiosk screen is showing (not the status page)
 
+// What went wrong goes to logs/app.log in the repo folder (the kiosk program's
+// own log is logs/kiosk.log), so it can still be read after a reboot.
+const LOG_FILE = path.join(HOME, "logs", "app.log");
+function note(message) {
+  try {
+    fs.mkdirSync(path.dirname(LOG_FILE), { recursive: true });
+    if (fs.existsSync(LOG_FILE) && fs.statSync(LOG_FILE).size > 1_000_000) {
+      fs.renameSync(LOG_FILE, LOG_FILE + ".1");   // keep it small: one old copy
+    }
+    const when = new Date().toLocaleString("sv-SE");   // 2026-12-04 09:30:00
+    fs.appendFileSync(LOG_FILE, `${when} ${message}\n`);
+  } catch { /* no log is better than no kiosk */ }
+}
+
 // Wayland (Raspberry Pi OS Bookworm and later) or X11, whichever the desktop runs.
 app.commandLine.appendSwitch("ozone-platform-hint", "auto");
 
@@ -291,9 +305,10 @@ function startBackend() {
   child.stdout.on("data", read);
   child.stderr.on("data", read);
   child.on("error", err => logTail.push(`Couldn't start ${python()}: ${err.message}`));
-  child.on("exit", code => {
+  child.on("exit", (code, signal) => {
     if (backend === child) backend = null;
     if (quitting) return;
+    note(`kiosk program stopped (code ${code}, signal ${signal})\n  ` + logTail.slice(-6).join("\n  "));
     // Whatever was still starting is what broke (e.g. the reader not wired).
     const broken = steps.find(s => s.state === "run" || s.state === "wait") || steps[1];
     showStatusPage();
@@ -303,13 +318,31 @@ function startBackend() {
 }
 
 // True once the kiosk's web server answers.
-function answering() {
+function answering(timeoutMs = 1000) {
   return new Promise(resolve => {
     const req = http.get(URL + "api/kiosk", res => { res.resume(); resolve(res.statusCode === 200); });
     req.on("error", () => resolve(false));
-    req.setTimeout(1000, () => { req.destroy(); resolve(false); });
+    req.setTimeout(timeoutMs, () => { req.destroy(); resolve(false); });
   });
 }
+
+// Watchdog: a kiosk program that's still running but stopped answering (the
+// "Kiosk service not responding" pill) is restarted after WATCHDOG_MISSES checks
+// in a row, instead of waiting for someone to reboot the Pi. Before it's
+// stopped it's asked to write what every thread was doing to logs/crash.log.
+const WATCHDOG_SECONDS = 10;
+const WATCHDOG_MISSES = 3;
+let misses = 0;
+setInterval(async () => {
+  const child = backend;
+  if (!ready || !child || quitting) { misses = 0; return; }
+  if (await answering(5000)) { misses = 0; return; }
+  if (backend !== child || ++misses < WATCHDOG_MISSES) return;
+  misses = 0;
+  note(`kiosk program not answering for ${WATCHDOG_MISSES * WATCHDOG_SECONDS} s: restarting it`);
+  child.kill("SIGUSR1");                              // stack dump into logs/crash.log
+  setTimeout(() => child.kill("SIGKILL"), 1000);    // the exit handler starts it again
+}, WATCHDOG_SECONDS * 1000);
 
 // Step 3: when the kiosk answers, swap the status page for the kiosk screen.
 async function waitThenShow(child) {
@@ -393,6 +426,28 @@ function createWindow() {
     if (!url.startsWith(URL) && !url.startsWith("file://")) event.preventDefault();
   });
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  // The page itself crashed (out of memory, a GPU fault...): without this the
+  // window just stays black until a reboot. Log it and load the page again.
+  win.webContents.on("render-process-gone", (_event, details) => {
+    note(`screen page crashed (${details.reason}, exit code ${details.exitCode})`);
+    if (quitting) return;
+    setTimeout(() => {
+      if (!win || quitting) return;
+      if (ready) win.loadURL(URL + (WINDOWED ? "" : "?kiosk=1"));
+      else showStatusPage();
+    }, 1000);
+  });
+  // A page frozen for 20 s is crashed on purpose, which reloads it (above).
+  let frozen = null;
+  win.webContents.on("unresponsive", () => {
+    note("screen page not responding");
+    clearTimeout(frozen);
+    frozen = setTimeout(() => {
+      note("screen page still frozen after 20 s: reloading it");
+      win.webContents.forcefullyCrashRenderer();
+    }, 20_000);
+  });
+  win.webContents.on("responsive", () => { clearTimeout(frozen); frozen = null; });
   // Wayland doesn't always report "restore", so getting focus back counts too.
   for (const event of ["restore", "focus"]) {
     win.on(event, () => { if (!WINDOWED && !win.isMinimized() && !win.isKiosk()) win.setKiosk(true); });
@@ -400,12 +455,15 @@ function createWindow() {
 }
 
 app.on("second-instance", showKiosk);
+// The GPU or another helper process died: Chromium restarts it, but note it.
+app.on("child-process-gone", (_event, d) => note(`${d.type} process gone (${d.reason}, exit code ${d.exitCode})`));
 
 app.whenReady().then(() => {
   // Refuse every permission request (camera, microphone, ...).
   session.defaultSession.setPermissionRequestHandler((_wc, _perm, done) => done(false));
   globalShortcut.register("Control+Alt+Q", () => app.quit());
   createWindow();
+  note(`app started (pid ${process.pid})`);
   boot();
   // A restarted copy takes the lock once the old copy has gone.
   if (!haveLock) {
