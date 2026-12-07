@@ -104,6 +104,14 @@ class WifiNetwork:
 
 
 @dataclass
+class SavedWifi:
+    """A Wi-Fi network the Pi remembers (a NetworkManager profile)."""
+    name: str
+    uuid: str          # names can repeat; the UUID picks exactly one profile
+    active: bool       # the Pi is on it right now
+
+
+@dataclass
 class EnterpriseLogin:
     """What an enterprise network (eduroam, a school's Wi-Fi) asks for."""
     username: str = ""
@@ -371,6 +379,40 @@ class SystemActions:
         message = _connect_error(result, login.password, enterprise=True)
         log.info("Wi-Fi: couldn't connect to %r: %s", ssid, message)
         raise SystemActionError(message)
+
+    def saved_wifi(self) -> list[SavedWifi]:
+        """The Wi-Fi networks the Pi remembers: the one in use first, then by name."""
+        result = self._exec(["nmcli", "-t", "-f", "NAME,UUID,TYPE,ACTIVE",
+                             "connection", "show"], 10)
+        if result.code == NOT_FOUND:
+            raise SystemActionError(NMCLI_MISSING)
+        if result.code != 0:
+            reason = _short(result.err or result.out, 50) or "unknown error"
+            raise SystemActionError(f"Couldn't read the saved networks: {reason}")
+        saved = []
+        for line in result.out.splitlines():
+            fields = _terse_fields(line)
+            # TYPE is "802-11-wireless" or "wifi" (it depends on the nmcli version); skip wired, VPN...
+            if len(fields) == 4 and fields[2] in ("802-11-wireless", "wifi") and fields[1]:
+                saved.append(SavedWifi(fields[0], fields[1], fields[3] == "yes"))
+        saved.sort(key=lambda n: (not n.active, n.name.lower()))
+        return saved
+
+    def forget_wifi(self, network: SavedWifi) -> None:
+        """Delete a saved network, so the Pi never joins it by itself again. If the
+        Pi is on it now, it disconnects (and joins another saved one if it can)."""
+        result = self._nmcli(["nmcli", "connection", "delete", "uuid", network.uuid], 20)
+        if result.code == NOT_FOUND:
+            raise SystemActionError(NMCLI_MISSING)
+        if result.code != 0 and "unknown connection" not in (result.err + result.out).lower():
+            # (Already gone counts as forgotten.)
+            if _mentions(result, _PERMISSION_HINTS):
+                reason = "the kiosk isn't allowed to."
+            else:
+                reason = _short(result.err or result.out, 50) or "unknown error"
+            log.info("Wi-Fi: couldn't forget %r: %s", network.name, reason)
+            raise SystemActionError(f"Couldn't forget {network.name}: {reason}")
+        log.info("Wi-Fi: forgot %r", network.name)
 
     def _saved_connections(self) -> set[str] | None:
         """Names of the network profiles NetworkManager has saved, None if unknown."""

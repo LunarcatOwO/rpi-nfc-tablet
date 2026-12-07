@@ -16,7 +16,7 @@ import dataclasses
 
 from nfc_login.hardware.simulated import SimulatedReader
 from nfc_login.kiosk import controller as kc
-from nfc_login.services.system import SystemActionError, WifiNetwork, WifiOffError
+from nfc_login.services.system import SavedWifi, SystemActionError, WifiNetwork, WifiOffError
 from nfc_login.services.updates import InstallResult, UpdateError
 
 
@@ -45,6 +45,9 @@ class FakeSystem:
         self.power_error = None
         self.connected = []
         self.powered = []
+        self.saved = [SavedWifi("School Net", "u-1", True), SavedWifi("Home", "u-2", False)]
+        self.forget_error = None
+        self.forgotten = []
 
     def version(self):
         return "abc1234 (2 Oct 2026)"
@@ -73,6 +76,15 @@ class FakeSystem:
         if self.connect_error:
             raise SystemActionError(self.connect_error)
         return "10.0.0.9"
+
+    def saved_wifi(self):
+        return list(self.saved)
+
+    def forget_wifi(self, network):
+        if self.forget_error:
+            raise SystemActionError(self.forget_error)
+        self.forgotten.append(network.uuid)
+        self.saved = [n for n in self.saved if n.uuid != network.uuid]
 
     def power(self, action):
         self.powered.append(action)
@@ -569,6 +581,59 @@ def test_wifi_switched_off_is_switched_on(services):
     press(controller, "!*2468#33")
     jobs.run()
     assert published.pop().title == "Wi-Fi networks" and not system.radio_off
+
+
+def test_wifi_forget_a_saved_network(services):
+    controller, _users, jobs, published, system = make(services)
+    press(controller, "!*2468#33")
+    jobs.run()
+    assert "#  Scan again      S  Saved networks" in published.pop().lines
+    screen = press(controller, "S")
+    assert screen.title == "Reading saved networks…"
+    jobs.run()
+    screen = published.pop()
+    assert screen.title == "Saved networks" and screen.view == "wifi"
+    assert screen.lines == ["Tap a network to forget it.", "1  School Net  (connected)", "2  Home"]
+    assert screen.rows[0]["in_use"] and screen.rows[1]["forget"]
+    screen = press(controller, "2")
+    assert screen.title == "Forget Home?" and screen.view == "dialog" and screen.tone == "warning"
+    screen = press(controller, "*")                           # cancel: the same list
+    assert screen.title == "Saved networks" and system.forgotten == []
+    screen = press(controller, "1")                           # the one in use: a stronger warning
+    assert screen.title == "Forget School Net?" and screen.tone == "error"
+    assert "will disconnect" in screen.lines[0]
+    assert press(controller, "#").title == "Forgetting School Net…"
+    jobs.run()
+    screen = published.pop()
+    assert system.forgotten == ["u-1"] and controller.state == kc.WIFI_SAVED
+    assert screen.tone == "success" and screen.lines[0].startswith("Forgot School Net. The Pi left it")
+    assert screen.lines[1:] == ["Tap a network to forget it.", "1  Home"]
+    system.forget_error = "Couldn't forget Home: the kiosk isn't allowed to."
+    press(controller, "1#")
+    jobs.run()
+    screen = published.pop()
+    assert screen.tone == "error" and screen.lines[0] == system.forget_error
+    assert controller.state == kc.WIFI_SAVED and screen.rows[0]["name"] == "Home"
+    system.forget_error, system.saved = None, []
+    press(controller, "1#")
+    jobs.run()
+    screen = published.pop()
+    assert screen.lines == ["Forgot Home.", "The Pi doesn't remember any Wi-Fi networks."]
+    assert press(controller, "X").title == "Wi-Fi networks"   # back to the scan
+
+
+def test_wifi_saved_networks_page(services):
+    controller, _users, jobs, published, system = make(services)
+    system.saved = [SavedWifi(f"Net {n}", f"u{n}", False) for n in range(10)]
+    press(controller, "!*2468#33")
+    jobs.run()
+    press(controller, "S")
+    jobs.run()
+    screen = published.pop()
+    assert len(screen.rows) == 8 and screen.lines[-2:] == ["Page 1 of 2", "#  Next page"]
+    screen = press(controller, "#")
+    assert [r["name"] for r in screen.rows] == ["Net 8", "Net 9"]
+    assert press(controller, "2").title == "Forget Net 9?"
 
 
 def test_screens_tell_the_page_how_to_lay_out(services):

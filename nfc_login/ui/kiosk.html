@@ -154,6 +154,9 @@ p { margin: 0; }
 .text.mono { font-variant-numeric: tabular-nums; }
 .err { color: #ffd5d5; background: linear-gradient(100deg, rgba(255,100,103,.2), rgba(255,100,103,.06)); border-radius: 12px;
   padding: 10px 14px; box-shadow: inset 0 0 0 1px rgba(255,100,103,.45); animation: shake .35s; }
+.okline { color: #d3f9df; background: linear-gradient(100deg, rgba(74,222,128,.18), rgba(74,222,128,.05)); border-radius: 12px;
+  padding: 10px 14px; box-shadow: inset 0 0 0 1px rgba(74,222,128,.4); }
+.forget { display: flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 600; color: var(--error); }
 @keyframes shake { 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
 
 /* buttons drawn from the screen's "K  label" lines */
@@ -964,20 +967,29 @@ function signalBars(pct) {
   }
   return s;
 }
+// The Wi-Fi scan (rows with signal bars) and the saved networks (rows to forget).
 function drawWifi(s) {
   const bl = blocks(s.lines);
-  const err = s.tone === "error" && bl[0] && bl[0].text !== undefined;
-  const rest = (err ? bl.slice(1) : bl).filter(b => !b.items && !(b.text !== undefined && !b.text.trim()));
+  // An error (red) or a done note (green) comes first.
+  const note = (s.tone === "error" || s.tone === "success") && bl[0] && bl[0].text !== undefined;
+  const all = (note ? bl.slice(1) : bl).filter(b => !b.items && !(b.text !== undefined && !b.text.trim()));
+  const firstItems = bl.findIndex(b => b.items);
+  // Text before the networks is a hint above them; with no rows it's the empty box.
+  const above = s.rows.length ? all.filter(b => b.text !== undefined && bl.indexOf(b) < firstItems) : [];
+  const rest = all.filter(b => !above.includes(b));
   return h("div.page.scroll", {},
-    err ? textP(bl[0].text, ".err") : null,
+    note ? textP(bl[0].text, s.tone === "error" ? ".err" : ".okline") : null,
+    above.map(b => textP(b.text)),
     s.rows.length ? h("div.prows", {}, s.rows.map(n => h("button.prow", { on: () => sendKey(n.key) },
-      h("span.bars", {}, signalBars(n.signal)),
-      h("div.nm", {}, n.name, h("div", {}, `${n.signal}%  ·  ${n.kind}`)),
+      n.forget ? h("span.bars", {}, icon("wifi", 22, n.in_use ? "var(--success)" : "var(--info)", 2.6))
+               : h("span.bars", {}, signalBars(n.signal)),
+      h("div.nm", {}, n.name, h("div", {}, n.forget ? n.sub : `${n.signal}%  ·  ${n.kind}`)),
       n.in_use ? h("span.pill.ok", {}, "Connected") : null,
-      n.secured ? icon("lock", 20, "#64748b", 2.6) : null,
-      icon("chev", 20, "#64748b")))) : null,
-    rest.map(b => b.text !== undefined ? h("div.emptybox", {}, icon("wifi", 26, null, 2.6), b.text)
-                                        : actButtons(b.acts)));
+      n.forget ? h("span.forget", {}, icon("trash", 18, "var(--error)", 2.6), "Forget")
+               : [n.secured ? icon("lock", 20, "#64748b", 2.6) : null, icon("chev", 20, "#64748b")]))) : null,
+    rest.map(b => b.text !== undefined
+      ? (s.rows.length ? textP(b.text) : h("div.emptybox", {}, icon("wifi", 26, null, 2.6), b.text))
+      : actButtons(b.acts)));
 }
 // Who's here, who's deactivated, a past season's ranking: people as rows, then the
 // page count, notes and Next page.

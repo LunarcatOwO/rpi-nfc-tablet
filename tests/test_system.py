@@ -25,6 +25,7 @@ from nfc_login.services.system import (
     WRONG_LOGIN,
     WRONG_PASSWORD,
     EnterpriseLogin,
+    SavedWifi,
     SystemActionError,
     SystemActions,
     WifiNetwork,
@@ -179,6 +180,38 @@ def test_scan_hanging_is_cut_off():
     run = FakeRun((SCAN, subprocess.TimeoutExpired("nmcli", 20)), (RADIO, ok("enabled:enabled")))
     with pytest.raises(SystemActionError, match="took too long"):
         actions(run).wifi_networks()
+
+
+def test_saved_wifi_lists_only_wifi_profiles():
+    out = ("Wired connection 1:aaa:802-3-ethernet:yes\n"
+           "zoo:bbb:802-11-wireless:no\n"
+           "Home\\:Net:ccc:802-11-wireless:yes\n"
+           "Alpha:ddd:wifi:no\n"
+           "lo:eee:loopback:yes\n")
+    run = FakeRun((["nmcli", "-t", "-f", "NAME,UUID,TYPE,ACTIVE"], ok(out)))
+    assert actions(run).saved_wifi() == [SavedWifi("Home:Net", "ccc", True),
+                                         SavedWifi("Alpha", "ddd", False),
+                                         SavedWifi("zoo", "bbb", False)]
+    with pytest.raises(SystemActionError) as caught:
+        actions(FakeRun()).saved_wifi()
+    assert str(caught.value) == NMCLI_MISSING
+
+
+def test_forget_wifi_deletes_by_uuid():
+    net = SavedWifi("Cafe Net", "ccc", False)
+    run = FakeRun((["nmcli", "connection", "delete"], ok("Connection deleted")))
+    actions(run).forget_wifi(net)
+    assert run.calls == [["nmcli", "connection", "delete", "uuid", "ccc"]]
+    # NetworkManager says no: sudo is tried, and its error is the one shown.
+    run = FakeRun((["nmcli", "connection", "delete"], fail("Error: Not authorized")),
+                  (["sudo", "-n", "nmcli"], fail("Error: insufficient privileges")))
+    with pytest.raises(SystemActionError) as caught:
+        actions(run).forget_wifi(net)
+    assert str(caught.value) == "Couldn't forget Cafe Net: the kiosk isn't allowed to."
+    # Already gone counts as forgotten.
+    run = FakeRun((["nmcli", "connection", "delete"],
+                   fail("Error: unknown connection 'ccc'.", 10)))
+    actions(run).forget_wifi(net)
 
 
 def test_current_wifi():

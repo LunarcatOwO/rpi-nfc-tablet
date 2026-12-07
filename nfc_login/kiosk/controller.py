@@ -115,6 +115,7 @@ WIFI_LIST = "wifi_list"
 WIFI_PASSWORD = "wifi_password"
 WIFI_LOGIN = "wifi_login"     # an enterprise network: username, password and options
 WIFI_FIELD = "wifi_field"     # typing one of those (context["field"])
+WIFI_SAVED = "wifi_saved"     # networks the Pi remembers, to forget one
 ADMINPIN_OLD = "adminpin_old"  # current admin PIN before changing it
 ADMINPIN_NEW = "adminpin_new"
 ADMINPIN_AGAIN = "adminpin_again"
@@ -147,7 +148,7 @@ BACK = {
     UPDATE_CONFIRM: SYSTEM_MENU, WIFI_LIST: SYSTEM_MENU, ADMINPIN_NEW: SYSTEM_MENU,
     ADMINPIN_OLD: SYSTEM_MENU,
     WIFI_PASSWORD: WIFI_LIST, ADMINPIN_AGAIN: ADMINPIN_NEW,
-    WIFI_LOGIN: WIFI_LIST, WIFI_FIELD: WIFI_LOGIN,
+    WIFI_LOGIN: WIFI_LIST, WIFI_FIELD: WIFI_LOGIN, WIFI_SAVED: WIFI_LIST,
 }
 
 # How kiosk.html lays out each state's screen (the rest are "page").
@@ -156,12 +157,12 @@ VIEWS = {
     USER_MENU: "dialog", CONFIRM: "dialog", UPDATE_CONFIRM: "dialog",
     SCHEDULE_KEEP: "dialog", SCHEDULE_ITEM: "dialog", BLOCK_ITEM: "dialog",
     PICK_TEAM: "teams", NEW_TEAM: "teams", ENROLL_SCAN: "scan", BOARD: "board",
-    SYSTEM_INFO: "info", WIFI_LIST: "wifi",
+    SYSTEM_INFO: "info", WIFI_LIST: "wifi", WIFI_SAVED: "wifi",
     HERE_LIST: "list", OFF_LIST: "list", PAST_SEASON: "list",
 }
 NAV = {PEOPLE_MENU: "people", HOURS_MENU: "hours", SYSTEM_MENU: "system"}
 CONFIRM_VERBS = {"restart_app": "Restart", "close_app": "Close it", "reboot": "Restart",
-                 "poweroff": "Shut down"}
+                 "poweroff": "Shut down", "forget_wifi": "Forget"}
 
 # Limits and timings.
 MAX_PIN = 8
@@ -570,6 +571,7 @@ class KioskController:
                 UPDATE_CONFIRM: self._update_confirm_key,
                 WIFI_LIST: self._wifi_list_key,
                 WIFI_LOGIN: self._wifi_login_key,
+                WIFI_SAVED: self._wifi_saved_key,
                 HERE_LIST: self._here_list_key,
                 OFF_LIST: self._here_list_key,   # same paging
                 PAST_SEASON: self._here_list_key,
@@ -707,7 +709,8 @@ class KioskController:
         if self.state == ENROLL_SCAN:
             return self._go(PEOPLE_MENU, {})
         if self.state == CONFIRM:
-            return self._go(self.context.get("back", ADMIN_MENU), {})
+            return self._go(self.context.get("back", ADMIN_MENU),
+                            self.context.get("back_context", {}))
         back = BACK.get(self.state)
         if back:
             # Keep what's needed a step back (e.g. the Wi-Fi list); menus start clean.
@@ -1053,6 +1056,8 @@ class KioskController:
                           restart_app=True)
         if action in ("reboot", "poweroff"):
             return self._power(action)
+        if action == "forget_wifi":
+            return self._wifi_saved(ctx["network"], ctx["back_context"])
         return None
 
     def _toggle_active(self, user: dict) -> Screen:
@@ -1580,9 +1585,11 @@ class KioskController:
         return self._background(Screen("Looking for Wi-Fi…", ["One moment."], "info"), job)
 
     def _wifi_list_key(self, key: str) -> Screen | None:
-        """Pick a network (# scans again)."""
+        """Pick a network (# scans again, S shows the saved ones)."""
         if key == "#":
             return self._wifi_scan()
+        if key == "S":
+            return self._wifi_saved()
         networks = self.context["networks"]
         if not key.isdigit() or not 1 <= int(key) <= len(networks):
             return None
@@ -1594,6 +1601,55 @@ class KioskController:
         if network.secured:
             return self._go(WIFI_PASSWORD, {"networks": networks, "ssid": network.ssid})
         return self._wifi_connect(network.ssid, None)
+
+    def _wifi_saved(self, forget=None, back_context: dict | None = None) -> Screen:
+        """Wi-Fi > Saved networks: what the Pi remembers. With ``forget`` (a confirmed
+        SavedWifi), forget that one first; the list then says so on top in green."""
+        ctx = back_context if back_context is not None else self.context
+        networks = ctx.get("networks", [])   # the scan, for going back to it
+
+        def job():
+            note = None
+            try:
+                if forget is not None:
+                    self.system.forget_wifi(forget)
+                    note = f"Forgot {forget.name}."
+                    if forget.active:
+                        note += " The Pi left it, and joins another saved network if one is near."
+                saved = self.system.saved_wifi()
+            except SystemActionError as exc:
+                def back(message=str(exc)):
+                    if forget is not None:      # stay on the saved list it came from
+                        self._go(WIFI_SAVED, ctx)
+                    else:
+                        self._go(WIFI_LIST, {"networks": networks})
+                    return self._error_keep_state(message)
+                return back
+
+            def show():
+                screen = self._go(WIFI_SAVED, {"networks": networks, "saved": saved,
+                                               "page": ctx.get("page", 0) if forget else 0})
+                if note:
+                    screen.lines = [note] + screen.lines
+                    screen.tone = "success"
+                return screen
+            return show
+
+        busy = (f"Forgetting {forget.name}…" if forget is not None
+                else "Reading saved networks…")
+        return self._background(Screen(busy, ["One moment."], "info"), job)
+
+    def _wifi_saved_key(self, key: str) -> Screen | None:
+        """A saved network: ask before forgetting it. # is the next page."""
+        ctx = self.context
+        if key == "#":
+            ctx["page"] += 1                 # wraps round in _redraw
+            return self._redraw()
+        shown = ctx["saved"][ctx["page"] * MAX_WIFI_LIST:(ctx["page"] + 1) * MAX_WIFI_LIST]
+        if not key.isdigit() or not 1 <= int(key) <= len(shown):
+            return None
+        return self._confirm("forget_wifi", WIFI_SAVED, network=shown[int(key) - 1],
+                             back_context=ctx)
 
     def _wifi_connect(self, ssid: str, password: str | None,
                       login: EnterpriseLogin | None = None) -> Screen:
@@ -2000,7 +2056,26 @@ class KioskController:
                      "kind": net.kind, "secured": net.secured, "in_use": net.in_use}
                     for n, net in enumerate(networks, start=1)]
             return Screen("Wi-Fi networks", (lines or ["No networks found."])
-                          + ["", "#  Scan again"], "prompt", rows=rows)
+                          + ["", "#  Scan again      S  Saved networks"], "prompt", rows=rows)
+        if state == WIFI_SAVED:
+            saved = ctx["saved"]
+            pages = max(1, -(-len(saved) // MAX_WIFI_LIST))  # round up
+            page = ctx["page"] % pages
+            ctx["page"] = page
+            shown = saved[page * MAX_WIFI_LIST:(page + 1) * MAX_WIFI_LIST]
+            lines = [f"{n}  {_cut(' '.join(net.name.split()), 30)}"
+                     + ("  (connected)" if net.active else "")
+                     for n, net in enumerate(shown, start=1)]
+            rows = [{"key": str(n), "name": net.name, "in_use": net.active, "forget": True,
+                     "sub": "Connected now" if net.active else "Saved"}
+                    for n, net in enumerate(shown, start=1)]
+            if not saved:
+                lines = ["The Pi doesn't remember any Wi-Fi networks."]
+            else:
+                lines.insert(0, "Tap a network to forget it.")
+            if pages > 1:
+                lines += ["", f"Page {page + 1} of {pages}", "#  Next page"]
+            return Screen("Saved networks", lines, "prompt", rows=rows)
         if state == HERE_LIST:
             rows = self.attendance.currently_signed_in()
             pages = max(1, -(-len(rows) // HERE_PAGE))  # round up
@@ -2184,6 +2259,16 @@ class KioskController:
                 lines.append(f"This also moves them to {team(ctx['section'])}.")
             return Screen(f"Give {user['username']} the ID {code}?", [
                 *lines, "", "*  Cancel      #  Change ID"], "prompt")
+        if action == "forget_wifi":
+            network = ctx["network"]
+            lines = ["The Pi won't join it by itself any more.",
+                     "To use it again, pick it from the Wi-Fi list and sign in again."]
+            if network.active:
+                lines = ["The Pi is on this network right now and will disconnect.",
+                         "If no other saved network is near, it stays offline (no updates) "
+                         "until you pick one from the Wi-Fi list."]
+            return Screen(f"Forget {network.name}?", [
+                *lines, "", "*  Cancel      #  Forget"], "error" if network.active else "warning")
         if action == "delete_user":
             user = ctx["user"]
             return Screen(f"Delete {user['username']} for good?", [
