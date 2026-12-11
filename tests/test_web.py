@@ -106,29 +106,3 @@ def test_changing_the_admin_pin_logs_out_the_web_page(web):
     assert "Add or subtract hours" in op.open(base + "/admin").read().decode()
     users.set_admin_pin("1357")           # e.g. on the kiosk: System > 4
     assert "Admin PIN" in op.open(base + "/admin").read().decode()
-
-
-def test_sign_in_log_lists_scans_and_adjustments(web, clock):
-    base, users, attendance = web
-    taylor = users.add("taylor", "A")
-    dee = users.add("dee", "D")
-    attendance.toggle(taylor["id"], "card")
-    clock.advance(hours=1)
-    attendance.toggle(taylor["id"], "keypad")
-    clock.advance(minutes=1)
-    attendance.toggle(dee["id"], "card")
-    clock.advance(minutes=1)
-    attendance.adjust(taylor["id"], 600, "<b>meeting</b>", via="web")
-    op = opener()
-    # Not logged in: back to the login page.
-    assert "Admin PIN" in op.open(base + "/admin/log").read().decode()
-    post(op, base + "/admin/login", pin="2468")
-    page = op.open(base + "/admin/log").read().decode()
-    # Newest first: the adjustment, dee's sign-in, then taylor's sign-out and sign-in.
-    assert [page.index(s) for s in ("Hours changed", "D001 dee", "Signed out")] == sorted(
-        page.index(s) for s in ("Hours changed", "D001 dee", "Signed out"))
-    assert "1h 00m" in page and "+0h 10m" in page and "&lt;b&gt;meeting&lt;/b&gt;" in page
-    page = op.open(base + "/admin/log?code=D001&date=2026-09-01").read().decode()
-    assert "D001 dee" in page and "A001 taylor" not in page
-    page = op.open(base + "/admin/log?date=2026-09-02").read().decode()
-    assert "Nothing logged" in page

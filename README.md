@@ -99,7 +99,9 @@ everyone out, new season, past seasons, and scheduled sign-out (times each day
 when everyone still signed in is signed out, each either counting their hours up
 to then or not), and sign-in blocks (times on chosen days when nobody can sign
 in, e.g. during class; signing out still works, and admins can still sign
-people in). **System**: info,
+people in), and the sign-in log (every sign-in, sign-out and hour change, newest
+first, with how it happened: card, typed ID, admin, timeout, scheduled; a person's
+page has **Sign-in log** for just them). **System**: info,
 updates, Wi-Fi (open, WPA/WPA2/WPA3 and enterprise networks like eduroam), admin PIN, restart/close/minimize the app, restart/shut down the
 Pi. The side list jumps between them. Only admins can enroll cards, and anything
 that can't be undone asks "are you sure?" first.
@@ -113,10 +115,7 @@ it for 15 minutes. Forgot it? On the Pi run
 `sudo .venv/bin/python -m nfc_login.admin set-admin-pin --forgot` and type `RESET`.
 
 Anyone on the network can open the live "who's here" page at
-`http://<pi-address>:8080/`, and the admin page is at `/admin`. Its **Sign-in log**
-(`/admin/log`) lists every sign-in, sign-out and hour change, newest first, with
-how each one happened (card, typed ID, admin, timeout, scheduled), filterable by
-person and day.
+`http://<pi-address>:8080/`, and the admin page is at `/admin`.
 For the command-line admin tool, run `.venv/bin/python -m nfc_login.admin --help`.
 Old cards from [aesom-e/attendance](https://github.com/aesom-e/attendance) keep
 working. Bring over that system's data with `admin import-legacy --help`.

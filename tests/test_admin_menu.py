@@ -730,3 +730,34 @@ def test_past_seasons(services, clock):
     assert screen.lines == ["2h 00m in all"]
     assert press(controller, "*").title == "Past seasons: 1"
     assert press(controller, "*").title == "Hours"
+
+
+def test_sign_in_log(services, clock):
+    controller, users, _jobs, _published, _system = make(services)
+    attendance = services[0]
+    screen = press(controller, "!*2468#29")
+    assert screen.title == "Sign-in log" and screen.lines == ["Nothing logged yet"]
+    taylor = users.add("Taylor", "A")
+    users.enroll_tag("04AA", taylor["id"])
+    users.add("Dee", "D")
+    controller.handle_card("04AA")
+    clock.advance(hours=2, minutes=5)
+    controller.handle_card("04AA")
+    clock.advance(minutes=1)
+    attendance.adjust(users.get_by_code("D001")["id"], 600, "meeting", via="kiosk")
+    screen = press(controller, "!*2468#29")
+    assert screen.view == "list"
+    assert [r["sub"] for r in screen.rows] == [
+        "D001  ·  Hours +0h 10m  ·  kiosk  ·  meeting",
+        "A001  ·  Signed out  ·  card  ·  2h 05m",
+        "A001  ·  Signed in  ·  card"]
+    assert screen.rows[1]["right"] == "Sep 01  17:05"
+    assert press(controller, "*").title == "Hours"
+    # From someone's page: only their rows, and back goes to their page.
+    press(controller, "*1")
+    controller.handle_key("8")
+    type_text(controller, "Dee")
+    assert press(controller, "1").title == "Dee"
+    screen = press(controller, "0")
+    assert screen.title == "Sign-in log: Dee" and len(screen.rows) == 1
+    assert press(controller, "*").title == "Dee"

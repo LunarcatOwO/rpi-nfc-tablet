@@ -101,6 +101,7 @@ TOGGLE_ID = "toggle_id"       # sign someone in or out without a PIN
 SEASON_PIN = "season_pin"     # admin PIN again before starting a new season
 PAST_LIST = "past_list"       # the finished seasons, to pick one
 PAST_SEASON = "past_season"   # one finished season's hours, a page at a time
+LOG_LIST = "log_list"         # sign-ins, sign-outs and hour changes, newest first
 SCHEDULE = "schedule"         # the scheduled sign-out times
 SCHEDULE_TIME = "schedule_time"  # adding one: the time, on the number pad
 SCHEDULE_KEEP = "schedule_keep"  # adding one: keep or drop the hours?
@@ -131,7 +132,8 @@ TEXT_STATES = (*NAME_STATES, WIFI_PASSWORD, WIFI_FIELD, NAME_SEARCH, BOARD_SEARC
 # (admin, the leaderboard) it shows a pop-up and the screen stays as it was.
 FULL_SCREEN_SCANS = (IDLE, USER_ID, USER_MENU, ENROLL_SCAN)
 # The steps an action on someone's page can lead to: back from them returns there.
-AFTER_PERSON = (PICK_TEAM, RENAME_NAME, ADJUST_AMOUNT, ENROLL_SCAN, CONFIRM, NEW_CODE)
+AFTER_PERSON = (PICK_TEAM, RENAME_NAME, ADJUST_AMOUNT, ENROLL_SCAN, CONFIRM, NEW_CODE,
+                LOG_LIST)
 
 # Where * goes from an empty entry.
 BACK = {
@@ -141,7 +143,7 @@ BACK = {
     MOVE_ID: PEOPLE_MENU, RENAME_ID: PEOPLE_MENU,
     ACTIVE_ID: PEOPLE_MENU, OFF_LIST: PEOPLE_MENU, NEW_NAME: NEW_TEAM, RENAME_NAME: RENAME_ID,
     ADJUST_ID: HOURS_MENU, TOGGLE_ID: HOURS_MENU, SEASON_PIN: HOURS_MENU, HERE_LIST: HOURS_MENU,
-    PAST_LIST: HOURS_MENU, PAST_SEASON: PAST_LIST,
+    PAST_LIST: HOURS_MENU, PAST_SEASON: PAST_LIST, LOG_LIST: HOURS_MENU,
     SCHEDULE: HOURS_MENU, SCHEDULE_TIME: SCHEDULE, SCHEDULE_KEEP: SCHEDULE_TIME,
     SCHEDULE_ITEM: SCHEDULE, SYSTEM_INFO: SYSTEM_MENU,
     BLOCKS: HOURS_MENU, BLOCK_START: BLOCKS, BLOCK_END: BLOCK_START, BLOCK_ITEM: BLOCKS,
@@ -159,7 +161,7 @@ VIEWS = {
     SCHEDULE_KEEP: "dialog", SCHEDULE_ITEM: "dialog", BLOCK_ITEM: "dialog",
     PICK_TEAM: "teams", NEW_TEAM: "teams", ENROLL_SCAN: "scan", BOARD: "board",
     SYSTEM_INFO: "info", WIFI_LIST: "wifi", WIFI_SAVED: "wifi",
-    HERE_LIST: "list", OFF_LIST: "list", PAST_SEASON: "list",
+    HERE_LIST: "list", OFF_LIST: "list", PAST_SEASON: "list", LOG_LIST: "list",
 }
 NAV = {PEOPLE_MENU: "people", HOURS_MENU: "hours", SYSTEM_MENU: "system"}
 CONFIRM_VERBS = {"restart_app": "Restart", "close_app": "Close it", "reboot": "Restart",
@@ -207,6 +209,7 @@ HOURS_MENU_LINES = [
     "6  Past seasons",
     "7  Scheduled sign-out",
     "8  Sign-in blocks",
+    "9  Sign-in log",
 ]
 
 
@@ -581,6 +584,7 @@ class KioskController:
                 HERE_LIST: self._here_list_key,
                 OFF_LIST: self._here_list_key,   # same paging
                 PAST_SEASON: self._here_list_key,
+                LOG_LIST: self._here_list_key,
                 PAST_LIST: self._past_list_key,
                 PERSON: self._person_key,
                 SCHEDULE: self._schedule_key,
@@ -949,6 +953,8 @@ class KioskController:
             if self.attendance.sign_in_blocks is None:
                 return self._error_keep_state("Sign-in blocks aren't set up on this kiosk.")
             return self._go(BLOCKS, {})
+        if key == "9":
+            return self._go(LOG_LIST, {"page": 0})
         return None
 
     def _system_choice(self, key: str) -> Screen | None:
@@ -1407,6 +1413,9 @@ class KioskController:
             self._confirm("delete_user", PEOPLE_MENU, user=user, from_person=True)
             self.context["query"] = query
             return self._redraw()
+        if key == "0":   # their sign-in log
+            return self._go(LOG_LIST, {"page": 0, "user": self.context["user"],
+                                       "from_person": True, "query": query})
         if key == "9":   # Change ID (deactivated people too)
             return self._go(NEW_CODE, {"user": self.context["user"], "from_person": True,
                                        "query": query})
@@ -2009,7 +2018,7 @@ class KioskController:
                 "1  Change team", "2  Rename", "3  Enroll a card",
                 f"4  Remove cards ({cards})", switch, "6  Add / subtract hours",
                 f"7  Sign {'out' if stats.signed_in else 'in'}", "8  Delete",
-                "9  Change ID",
+                "9  Change ID", "0  Sign-in log",
             ], "prompt", stats=_stats(stats) + [("Cards", str(cards))],
                 person={"name": user["username"], "team": user["section"],
                         "sub": f"{user['code']}  ·  {team}  ·  {now}"})
@@ -2138,6 +2147,18 @@ class KioskController:
             return Screen(f"Season {season['name']}: {people}",
                           ([] if rows else ["Nobody has time in this season."]) + footer, "info",
                           rows=ranked)
+        if state == LOG_LIST:
+            user = ctx.get("user")
+            rows = self.attendance.log(user["id"] if user else None)   # newest 200
+            pages = max(1, -(-len(rows) // HERE_PAGE))
+            page = ctx["page"] % pages
+            ctx["page"] = page
+            events = [self._person_row(r, f"{r['at']:%b %d  %H:%M}") | {"sub": _log_text(r)}
+                      for r in rows[page * HERE_PAGE:(page + 1) * HERE_PAGE]]
+            footer = [f"Page {page + 1} of {pages}", "#  Next page"] if pages > 1 else []
+            title = f"Sign-in log: {user['username']}" if user else "Sign-in log"
+            return Screen(title, ([] if rows else ["Nothing logged yet"]) + footer, "info",
+                          rows=events)
         if state == UPDATE_CONFIRM:
             count = ctx["count"]
             lines = [f"•  {change[:44]}" for change in ctx["changes"][:4]]
@@ -2367,6 +2388,25 @@ def _squeeze(text: str, limit: int) -> str:
     """One line of typed text for a button line: no runs of spaces (3 in a row would
     split the button in two), shortened to fit."""
     return _cut(" ".join(text.split()), limit)
+
+
+# How each sign-in / sign-out method reads in the log.
+LOG_METHODS = {"keypad": "typed ID", "scheduled": "scheduled", "scheduled_drop":
+               "scheduled, no time", "timeout": "forgot, no time", "season_reset": "new season"}
+
+
+def _log_text(r: dict) -> str:
+    """One log row's second line: "A007 · Signed out · card · 2h 05m"."""
+    if r["kind"] == "adjust":
+        sign = "+" if r["seconds"] > 0 else "−"
+        parts = [f"Hours {sign}{timefmt.format_duration(abs(r['seconds']))}",
+                 r["method"], r["reason"]]
+    else:
+        parts = ["Signed in" if r["kind"] == "in" else "Signed out",
+                 LOG_METHODS.get(r["method"], r["method"])]
+        if r["kind"] == "out" and r["seconds"]:
+            parts.append(timefmt.format_duration(r["seconds"]))
+    return "  ·  ".join([r["code"], *(p for p in parts if p)])
 
 
 def _cut(text: str, limit: int) -> str:
