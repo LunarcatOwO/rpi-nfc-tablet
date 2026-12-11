@@ -113,7 +113,10 @@ it for 15 minutes. Forgot it? On the Pi run
 `sudo .venv/bin/python -m nfc_login.admin set-admin-pin --forgot` and type `RESET`.
 
 Anyone on the network can open the live "who's here" page at
-`http://<pi-address>:8080/`, and the admin page is at `/admin`.
+`http://<pi-address>:8080/`, and the admin page is at `/admin`. Its **Sign-in log**
+(`/admin/log`) lists every sign-in, sign-out and hour change, newest first, with
+how each one happened (card, typed ID, admin, timeout, scheduled), filterable by
+person and day.
 For the command-line admin tool, run `.venv/bin/python -m nfc_login.admin --help`.
 Old cards from [aesom-e/attendance](https://github.com/aesom-e/attendance) keep
 working. Bring over that system's data with `admin import-legacy --help`.

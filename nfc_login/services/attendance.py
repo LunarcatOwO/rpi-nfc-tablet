@@ -235,6 +235,11 @@ class AttendanceService:
             season = repo.get_active_season(cur)
             return repo.list_adjustments(cur, season["id"], limit) if season else []
 
+    def log(self, user_id: int | None = None, day=None, limit: int = 200) -> list[dict]:
+        """Every sign-in, sign-out and hour change, newest first (all seasons)."""
+        with self.db.transaction() as cur:
+            return repo.log_events(cur, user_id, day, limit)
+
     # ------------------------------------------------------------ housekeeping
 
     def sign_out_everyone(self, method: str = "admin") -> int:

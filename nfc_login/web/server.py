@@ -12,6 +12,7 @@
 
 #   /            live "who's here" + leaderboard (anyone)
 #   /admin       add/subtract hours, add users, change teams (admin PIN)
+#   /admin/log   every sign-in, sign-out and hour change, newest first (admin PIN)
 #   /api/status  the live data as JSON
 # Cards can't be enrolled here: the card has to be on the reader (kiosk admin menu).
 # Plain HTTP, local network only: never forward port 8080 to the internet.
@@ -195,6 +196,13 @@ def make_handler(services: Services, sections: list[dict], refresh_seconds: floa
                     self._html(self._admin_page(*self._flash()))
                 else:
                     self._html(login_page())
+            elif path == "/admin/log":
+                if self._is_admin():
+                    query = {k: v[0].strip() for k, v in
+                             parse_qs(urlparse(self.path).query).items()}
+                    self._html(log_page(services, query.get("code", ""), query.get("date", "")))
+                else:
+                    self._redirect("/admin")
             else:
                 self._html("<h1>Not found</h1>", HTTPStatus.NOT_FOUND)
 
@@ -388,7 +396,8 @@ def admin_page(services: Services, section_names: dict[str, str], message: str,
     return _page("Admin", f"""
 <div class="row" style="justify-content:space-between">
   <h1>Admin · Season {e(season)}</h1>
-  <form method="post" action="/admin/logout"><button>Log out</button></form>
+  <div class="row"><a href="/admin/log">Sign-in log</a>
+  <form method="post" action="/admin/logout"><button>Log out</button></form></div>
 </div>
 {msg}
 <section class="card">
@@ -449,6 +458,55 @@ def admin_page(services: Services, section_names: dict[str, str], message: str,
     <button>Sign everyone out</button></form>
 </section>
 <p><a href="/">← Who's here</a></p>""")
+
+
+# How each kind of log row reads.
+LOG_KINDS = {"in": "Signed in", "out": "Signed out", "adjust": "Hours changed"}
+
+
+def log_page(services: Services, code: str = "", day: str = "") -> str:
+    """Every sign-in, sign-out and hour change, newest first, filtered by person/day."""
+    e = html.escape
+    users = services.users.list()
+    error = ""
+    try:
+        user_id = services.users.get_by_code(code)["id"] if code else None
+        date = datetime.strptime(day, "%Y-%m-%d").date() if day else None
+        rows = services.attendance.log(user_id, date)
+    except (UserError, ValueError) as exc:
+        error, rows = str(exc), []
+
+    def change(r):
+        if r["seconds"] is None:  # a sign-in has no time yet
+            return ""
+        if r["kind"] == "out":
+            return e(timefmt.format_duration(r["seconds"]))
+        return ("+" if r["seconds"] > 0 else "−") + e(timefmt.format_duration(abs(r["seconds"])))
+
+    options = "".join(
+        f"<option value='{e(u['code'])}'{' selected' if u['code'] == code else ''}>"
+        f"{e(u['code'])} — {e(u['username'])}</option>" for u in users)
+    body = "".join(
+        f"<tr><td>{r['at']:%Y-%m-%d %H:%M:%S}</td><td>{e(r['code'])} {e(r['username'])}</td>"
+        f"<td>{LOG_KINDS[r['kind']]}</td><td>{e(r['method'] or '')}</td>"
+        f"<td>{change(r)}</td><td class='muted'>{e(r['reason'])}</td></tr>" for r in rows)
+    msg = f"<div class='msg err'>{e(error)}</div>" if error else ""
+    return _page("Sign-in log", f"""
+<h1>Sign-in log</h1>{msg}
+<form class="card row" method="get" action="/admin/log">
+  <div><label>Person</label><select name="code"><option value="">Everyone</option>
+       {options}</select></div>
+  <div><label>Day</label><input name="date" type="date" value="{e(day)}"></div>
+  <div><button>Show</button></div>
+</form>
+<section class="card">
+  <table><tr><th>When</th><th>User</th><th>What</th><th>How</th><th>Time</th><th>Reason</th></tr>
+  {body or "<tr><td colspan=6 class='muted'>Nothing logged</td></tr>"}</table>
+  <p class="muted">Newest first, last 200 rows. "How" is card, keypad (typed ID), admin,
+  timeout (forgot to sign out: no time), scheduled / scheduled_drop (scheduled sign-out,
+  with / without time), season_reset, or where an hour change was made.</p>
+</section>
+<p><a href="/admin">← Admin</a></p>""")
 
 
 # ------------------------------------------------------------------ running

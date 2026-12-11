@@ -310,6 +310,33 @@ def list_adjustments(cur, season_id: int, limit: int = 50) -> list[dict]:
     return [with_code(r) for r in cur.fetchall()]
 
 
+def log_events(cur, user_id: int | None = None, day=None, limit: int = 200) -> list[dict]:
+    """Sign-ins, sign-outs and hour changes in every season, newest first.
+
+    Each row: at, kind ('in' | 'out' | 'adjust'), method (card, keypad, admin,
+    timeout, ... or kiosk/web/cli for an adjustment), seconds (credited time for
+    a sign-out, the change for an adjustment), reason, and the user's ID and name.
+    Optionally only one user and/or one calendar day.
+    """
+    cur.execute(
+        "SELECT e.*, u.username, u.section, u.number FROM ("
+        "  SELECT user_id, sign_in_at AS at, 'in' AS kind, sign_in_method AS method,"
+        "         NULL AS seconds, '' AS reason, id FROM sessions"
+        "  UNION ALL"
+        "  SELECT user_id, sign_out_at, 'out', sign_out_method, credited_seconds, '', id"
+        "    FROM sessions WHERE sign_out_at IS NOT NULL"
+        "  UNION ALL"
+        "  SELECT user_id, created_at, 'adjust', created_via, seconds, reason, id"
+        "    FROM adjustments"
+        ") e JOIN users u ON u.id = e.user_id "
+        "WHERE (%s IS NULL OR e.user_id = %s) AND (%s IS NULL OR DATE(e.at) = %s) "
+        # A sign-out sorts above the sign-in it closes if both have the same time.
+        "ORDER BY e.at DESC, e.kind = 'in', e.id DESC LIMIT %s",
+        (user_id, user_id, day, day, limit),
+    )
+    return [with_code(r) for r in cur.fetchall()]
+
+
 # ---------------------------------------------------------------- settings
 
 
