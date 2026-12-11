@@ -695,6 +695,16 @@ def test_minimize_keeps_the_kiosk_running(services):
     assert controller.handle_card("04AA").title == "Welcome, Taylor!"   # still counting
 
 
+def test_no_minimize_as_a_service(services, monkeypatch):
+    # Booted into cage with no desktop: nothing to minimize to, so 9 isn't offered.
+    monkeypatch.setenv("NFC_KIOSK_SERVICE", "1")
+    controller, *_ = make(services)
+    assert "9  Minimize the kiosk app" not in press(controller, "!*2468#3").lines
+    screen = press(controller, "9")
+    assert not screen.minimize_app and controller.state == kc.SYSTEM_MENU
+    assert "Close the kiosk app" in " ".join([screen.title, *screen.lines])
+
+
 def test_past_seasons(services, clock):
     controller, users, _jobs, _published, _system = make(services)
     screen = press(controller, "!*2468#26")

@@ -9,7 +9,8 @@
 # Software Foundation, either version 3 of the License, or (at your option)
 # any later version. It comes WITHOUT ANY WARRANTY; see the LICENSE file.
 
-# Install the NFC Kiosk desktop app on the Raspberry Pi and start it at login.
+# Install the NFC Kiosk app from a .deb. scripts/setup-pi.sh calls this when given
+# a .deb, then sets the Pi to boot straight into the app.
 #
 #   bash electron/install-pi.sh [path/to/nfc-kiosk-*-arm64.deb]
 #
@@ -28,11 +29,6 @@ fi
 echo "==> Installing $DEB"
 sudo apt-get install -y "$(realpath "$DEB")"
 
-echo "==> Starting the app at login"
-mkdir -p "$HOME/.config/autostart"
-sed "s#^Exec=.*#Exec=nfc-kiosk --home $REPO_DIR#" "$REPO_DIR/electron/autostart/nfc-kiosk.desktop" \
-    > "$HOME/.config/autostart/nfc-kiosk.desktop"
-
 echo
-echo "Done. Log out and back in (or reboot) and the kiosk opens fullscreen."
+echo "Done. bash scripts/setup-pi.sh path/to/the.deb also makes the Pi boot straight into it."
 echo "Ctrl+Alt+Q quits it."

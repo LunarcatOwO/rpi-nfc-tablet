@@ -60,6 +60,11 @@ let startedDatabase = process.env.NFC_KIOSK_STARTED_DB === "1";
 let quitting = false;           // quit started: stop retrying
 let shutDown = false;           // clean-up finished: really quit now
 let restarting = false;         // quitting only to start again
+// Started by systemd/nfc-kiosk.service (cage, no desktop): systemd brings the app back
+// whenever it exits, so a restart just quits, and closing switches to the desktop.
+const SERVICE = process.env.NFC_KIOSK_SERVICE === "1";
+const MODE_SWITCH = ["-n", "/usr/bin/systemd-run", "--no-block", "--collect",
+                     "--unit=nfc-kiosk-mode", "/usr/local/sbin/nfc-kiosk-mode"];
 let logTail = [];               // last lines of the kiosk's log, shown when it fails
 let steps = [];                 // the boot checklist on the status screen
 let ready = false;              // the kiosk screen is showing (not the status page)
@@ -80,6 +85,8 @@ function note(message) {
 
 // Wayland (Raspberry Pi OS Bookworm and later) or X11, whichever the desktop runs.
 app.commandLine.appendSwitch("ozone-platform-hint", "auto");
+// Under cage, Wayland itself: "auto" would pick cage's X11 helper (Xwayland) instead.
+if (process.env.NFC_KIOSK_SERVICE === "1") app.commandLine.appendSwitch("ozone-platform", "wayland");
 
 // One copy at a time (two can't share the reader): opening NFC Kiosk again from
 // the desktop menu just brings this one back. A restart's new copy may start
@@ -224,14 +231,27 @@ const PROGRESS = [
 // log: the log also carries web page requests, which anyone on the network can word.
 // 2.5 s first so the screen can be read.
 const CONTROL = {
-  close: () => setTimeout(() => app.quit(), 2500),     // System > 6 in the admin menu
+  close: () => setTimeout(close, 2500),                // System > 6 in the admin menu
   restart: () => setTimeout(restart, 2500),            // System > 5, or an update installed
   minimize: () => setTimeout(minimize, 2500),          // System > 9
 };
 
+// Close the kiosk. As a service, show the Pi's desktop instead: nfc-kiosk-mode stops
+// this service (which quits the app through SIGTERM) and starts the desktop.
+async function close() {
+  if (quitting) return;
+  if (SERVICE) {
+    const result = await run("sudo", [...MODE_SWITCH, "desktop"], 15_000);
+    if (result.code === 0) return;
+    note(`couldn't switch to the desktop (${result.err.trim()}): quitting instead`);
+  }
+  app.quit();   // as a service, systemd starts it again in a few seconds
+}
+
 // Hide the window; the Python kiosk keeps running, so card scans still count.
+// Not as a service: there's no desktop to hide it on (the menu doesn't offer it).
 function minimize() {
-  if (!win) return;
+  if (!win || SERVICE) return;
   if (WINDOWED) return win.minimize();
   win.setKiosk(false);                    // desktops won't minimize a kiosk window
   setTimeout(() => win.minimize(), 300);  // give it a moment to leave fullscreen
@@ -250,6 +270,7 @@ function showKiosk() {
 function restart() {
   if (quitting) return;
   restarting = true;
+  if (SERVICE) return app.quit();   // systemd starts the new copy
   process.env.NFC_KIOSK_RELAUNCHED = "1";
   process.env.NFC_KIOSK_STARTED_DB = startedDatabase ? "1" : "";
   // relaunch() starts a new copy once this one has quit (before-quit stops the kiosk
@@ -420,7 +441,8 @@ function createWindow() {
                       autoplayPolicy: "no-user-gesture-required" },
   });
   win.setMenu(null);
-  win.webContents.setVisualZoomLevelLimits(1, 1);   // a two-finger pinch can't zoom the kiosk
+  // A two-finger pinch can't zoom the kiosk (fails harmlessly if the page is reloading).
+  win.webContents.setVisualZoomLevelLimits(1, 1).catch(() => {});
   // The window only ever shows the local kiosk page or the status page.
   win.webContents.on("will-navigate", (event, url) => {
     if (!url.startsWith(URL) && !url.startsWith("file://")) event.preventDefault();
@@ -461,7 +483,7 @@ app.on("child-process-gone", (_event, d) => note(`${d.type} process gone (${d.re
 app.whenReady().then(() => {
   // Refuse every permission request (camera, microphone, ...).
   session.defaultSession.setPermissionRequestHandler((_wc, _perm, done) => done(false));
-  globalShortcut.register("Control+Alt+Q", () => app.quit());
+  globalShortcut.register("Control+Alt+Q", close);
   createWindow();
   note(`app started (pid ${process.pid})`);
   boot();

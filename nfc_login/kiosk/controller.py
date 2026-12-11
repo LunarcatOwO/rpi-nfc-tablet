@@ -33,6 +33,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import socket
 import threading
 import time
@@ -269,6 +270,11 @@ def parse_amount(digits: str) -> int:
     if minutes >= 60:
         raise ValueError("Minutes must be 00-59 (type 130 for 1h 30m).")
     return (hours * 60 + minutes) * 60
+
+
+def _as_service() -> bool:
+    """True when the app runs as systemd/nfc-kiosk.service (cage, no desktop behind it)."""
+    return os.environ.get("NFC_KIOSK_SERVICE") == "1"
 
 
 def _start_thread(fn: Callable[[], None]) -> None:
@@ -958,6 +964,9 @@ class KioskController:
             return self._wifi_scan()
         if key == "4":
             return self._go(ADMINPIN_OLD, {})
+        if key == "9" and _as_service():
+            return self._error_keep_state(
+                "No desktop to minimize to. Close the kiosk app (6) to get to the desktop.")
         if key == "9":
             # Nothing stops: cards and typed IDs still sign people in meanwhile.
             # Signs out of admin, so nobody finds the menus open when it comes back.
@@ -1846,6 +1855,8 @@ class KioskController:
                 "5  Restart the kiosk app", "6  Close the kiosk app",
                 "7  Restart the Pi", "8  Shut down the Pi", "9  Minimize the kiosk app",
             ]
+            if _as_service():   # nothing behind the kiosk to minimize to
+                lines.remove("9  Minimize the kiosk app")
             if self._setup_needed():
                 lines.insert(0, SETUP_REMINDER)
             return Screen("System", lines, "prompt")

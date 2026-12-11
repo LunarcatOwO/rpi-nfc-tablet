@@ -58,7 +58,17 @@ git clone https://github.com/LunarcatOwO/rpi-nfc-tablet.git ~/rpi-nfc-tablet && 
 ```
 
 The script asks for your sudo password and an admin PIN, then reboots. After
-that the kiosk opens fullscreen by itself.
+that the Pi boots straight into the kiosk, without starting the desktop: a system
+service (`nfc-kiosk.service`) runs the app inside cage, which shows one app
+fullscreen with nothing behind it. If the app ever exits or crashes, the service
+starts it again within a few seconds.
+
+- **Get to the desktop:** admin, then **System → Close the kiosk app** (or
+  Ctrl+Alt+Q on a keyboard). Card scans don't count while it's closed.
+- **Back to the kiosk:** open **NFC Kiosk** from the desktop menu, or restart the Pi.
+- **Over SSH:** `sudo nfc-kiosk-mode desktop` or `sudo nfc-kiosk-mode kiosk`;
+  `journalctl -u nfc-kiosk -n 100` shows the app's recent output.
+- **A text console:** Ctrl+Alt+F2 on a keyboard plugged into the Pi.
 
 To update, open admin, then **System → Install update** when **⬇ Update** shows by
 the clock. You can also update by hand: `cd ~/rpi-nfc-tablet && git pull`, then

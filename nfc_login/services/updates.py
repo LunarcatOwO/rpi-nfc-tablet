@@ -33,8 +33,8 @@ ONLINE_CHECK = ("github.com", 443)              # "online" = can reach GitHub
 
 # Changes to these files mean extra steps after pulling.
 REQUIREMENTS = ("requirements-pi.txt", "requirements.txt")
-SETUP_FILES = ("scripts/setup-pi.sh", "scripts/install.sh",
-               "electron/package.json")
+SETUP_FILES = ("scripts/setup-pi.sh", "scripts/install.sh", "scripts/kiosk-mode.sh",
+               "systemd/nfc-kiosk.service", "electron/package.json")
 SETUP_NOTE = "Some setup steps changed too: run bash scripts/setup-pi.sh when you have a keyboard."
 APP_NOTE = "The screen app changed too: restart the Pi (System menu) to finish."
 # Written when setup steps change, so the System menu keeps reminding until

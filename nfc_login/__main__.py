@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import logging
 import os
+import signal
 import sys
 
 from nfc_login import diagnostics
@@ -36,6 +37,10 @@ from nfc_login.web.server import start_in_background
 DEFAULT_PORT = 8081
 
 
+def _interrupt(_signum, _frame) -> None:
+    raise KeyboardInterrupt
+
+
 def main() -> None:
     """Read the command line, build the services and run the kiosk until it stops."""
     parser = argparse.ArgumentParser(description="NFC sign-in tablet kiosk")
@@ -49,6 +54,8 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     diagnostics.start()   # logs/kiosk.log, crash dumps, temperature/memory/power notes
+    # systemd stops the kiosk service with SIGTERM: shut down the same tidy way as Ctrl+C.
+    signal.signal(signal.SIGTERM, _interrupt)
     config = load_config(args.config)
     if args.simulate:  # the command line wins over config.toml
         config.hardware["mode"] = "simulated"
