@@ -19,6 +19,7 @@
 #   POST /nav         menu=hours: the side list in the admin menus
 #   POST /type        char=a (or back / done): the on-screen keyboard
 #   POST /tap         uid=04AB...: simulated mode only, pretend a card was tapped
+#   POST /here-sort   by=name|team|time: how the side panel's "Here now" is sorted
 
 from __future__ import annotations
 
@@ -36,6 +37,7 @@ from urllib.parse import parse_qs, urlparse
 
 from nfc_login.kiosk.controller import KioskController, Screen
 from nfc_login.services import timefmt
+from nfc_login.services.attendance import HERE_SORTS
 
 log = logging.getLogger(__name__)
 
@@ -109,6 +111,11 @@ class WebKiosk:
             self._control("minimize")
         if screen.refresh_leaderboard:
             self._send({"type": "refresh"})
+
+    def set_here_sort(self, sort: str) -> None:
+        """Sort the "Here now" list by name, sub-team or time in; every page redraws."""
+        self.controller.attendance.set_here_sort(sort)
+        self._send({"type": "refresh"})
 
     def _control(self, command: str) -> None:
         """Ask the Electron app to close, restart or minimize (System menu, or an update)."""
@@ -261,6 +268,7 @@ class WebKiosk:
                   "short": s["short"]} for s in users.sections]
         keys = [t for t in teams if t["key"]]
         return {"season": att.active_season_name(), "here": here, "board": board,
+                "here_sort": att.here_sort(), "sorts": [[k, v] for k, v in HERE_SORTS.items()],
                 "keys": keys, "teams": teams, "mentors": self.controller.mentors,
                 "simulated": self.simulated_reader is not None,
                 "sounds": self.cfg.get("sounds", True),
@@ -352,6 +360,9 @@ def make_handler(kiosk: WebKiosk):
                 self._json({"ok": True})
             elif path == "/nav" and form.get("menu") in ("people", "hours", "system"):
                 kiosk.nav(form["menu"])
+                self._json({"ok": True})
+            elif path == "/here-sort" and form.get("by") in HERE_SORTS:
+                kiosk.set_here_sort(form["by"])
                 self._json({"ok": True})
             elif path == "/skip":
                 kiosk.skip()

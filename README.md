@@ -81,7 +81,7 @@ restart the app.
   (mentors and captains type just the number). Check it's you, then tap **Sign in**.
   The welcome / goodbye screen goes away by itself; tap anywhere to skip it.
 - **Back:** the arrow at the top left, or swipe in from the left edge of the screen.
-- **Here now / Leaderboard:** tap the tabs, or swipe the list sideways.
+- **Here now / Leaderboard:** tap the tabs, or swipe the list sideways. Tap **Name**, **Sub-team** or **Time in** above "Here now" to sort it (saved on the Pi; Hours > Who is here has the same choice on **S**).
 - **Leaderboard screen:** tap **Leaderboard** on the start screen for everyone's
   rank, then **Find someone's rank** to search by name. Results say your rank;
   tap one to see yourself lit up in the whole list. Lists scroll by dragging.

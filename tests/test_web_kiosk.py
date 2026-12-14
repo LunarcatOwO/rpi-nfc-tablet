@@ -72,6 +72,23 @@ def test_keys_and_taps_reach_the_kiosk(kiosk):
     assert side["sounds"] and side["tap_sounds"] and side["reader_side"] == "left"
 
 
+def test_here_now_sort(kiosk):
+    kiosk, users, base = kiosk
+    for uid, name, team in (("04AA", "zoe", "A"), ("04BB", "amy", "B")):
+        users.enroll_tag(uid, users.add(name, team)["id"])
+        kiosk.controller.handle_card(uid)
+    side = json.load(urllib.request.urlopen(base + "/api/kiosk"))
+    assert side["here_sort"] == "name" and [s[0] for s in side["sorts"]] == ["name", "team", "time"]
+    assert [p["name"] for p in side["here"]] == ["amy", "zoe"]
+    q = kiosk.listen()
+    post(base + "/here-sort", "by=team")
+    assert q.get(timeout=3)["type"] == "refresh"
+    side = json.load(urllib.request.urlopen(base + "/api/kiosk"))
+    assert side["here_sort"] == "team" and [p["name"] for p in side["here"]] == ["zoe", "amy"]
+    with pytest.raises(urllib.error.HTTPError):
+        post(base + "/here-sort", "by=age")
+
+
 def test_a_tap_skips_the_result_screen(kiosk):
     kiosk, users, base = kiosk
     users.enroll_tag("04AA", users.add("taylor", "B")["id"])

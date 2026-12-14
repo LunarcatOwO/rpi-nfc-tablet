@@ -662,11 +662,31 @@ def test_who_is_here_pages(services, clock):
     screen = press(controller, "!*2468#23")
     assert screen.title == "Here now: 19" and screen.view == "list" and len(screen.rows) == 8
     assert screen.rows[0]["sub"] == "A001  ·  Robot" and screen.rows[0]["right"].startswith("since ")
-    assert screen.lines == ["Page 1 of 3", "#  Next page"]
-    assert press(controller, "##").lines[-2] == "Page 3 of 3"
+    assert screen.lines == ["Page 1 of 3", "#  Next page", "S  Sort: Name"]
+    assert press(controller, "##").lines[-3] == "Page 3 of 3"
     assert len(controller._redraw().rows) == 3
-    assert press(controller, "#").lines[-2] == "Page 1 of 3"            # round again
+    assert press(controller, "#").lines[-3] == "Page 1 of 3"            # round again
     assert press(controller, "*").title == "Hours"
+
+
+def test_who_is_here_sorts(services, clock):
+    controller, users, _jobs, _published, _system = make(services)
+    for n, (name, team) in enumerate([("zoe", "A"), ("Ben", "C"), ("amy", "B")]):
+        users.enroll_tag(f"04{n:02d}", users.add(name, team)["id"])
+        controller.handle_card(f"04{n:02d}")
+        clock.advance(minutes=5)
+    screen = press(controller, "!*2468#23")
+    assert [r["name"] for r in screen.rows] == ["amy", "Ben", "zoe"]   # by name, any case
+    screen = press(controller, "S")
+    assert screen.lines[-1] == "S  Sort: Sub-team" and screen.refresh_leaderboard
+    assert [r["name"] for r in screen.rows] == ["zoe", "amy", "Ben"]
+    screen = press(controller, "S")
+    assert screen.lines[-1] == "S  Sort: Time in"
+    assert [r["name"] for r in screen.rows] == ["zoe", "Ben", "amy"]   # here longest first
+    assert press(controller, "S").lines[-1] == "S  Sort: Name"         # round again
+    press(controller, "S")
+    assert services[0].here_sort() == "team"                            # saved
+    assert [r["username"] for r in services[0].currently_signed_in()] == ["zoe", "amy", "Ben"]
 
 
 def test_list_deactivated_people(services):

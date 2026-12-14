@@ -43,6 +43,7 @@ from typing import Callable
 from nfc_login.hardware.nfc_reader import TagWriteError
 from nfc_login.services import ids, timefmt
 from nfc_login.services.attendance import (
+    HERE_SORTS,
     IGNORED,
     SIGNED_IN,
     SIGNED_OUT,
@@ -581,7 +582,7 @@ class KioskController:
                 WIFI_LIST: self._wifi_list_key,
                 WIFI_LOGIN: self._wifi_login_key,
                 WIFI_SAVED: self._wifi_saved_key,
-                HERE_LIST: self._here_list_key,
+                HERE_LIST: self._here_now_key,
                 OFF_LIST: self._here_list_key,   # same paging
                 PAST_SEASON: self._here_list_key,
                 LOG_LIST: self._here_list_key,
@@ -1486,6 +1487,18 @@ class KioskController:
         self.context["page"] += 1        # wraps round in _redraw
         return self._redraw()
 
+    def _here_now_key(self, key: str) -> Screen | None:
+        """Who is here: # next page, S switches the sort (name, sub-team, time in)."""
+        if key == "S":
+            sorts = list(HERE_SORTS)
+            now = self.attendance.here_sort()
+            self.attendance.set_here_sort(sorts[(sorts.index(now) + 1) % len(sorts)])
+            self.context["page"] = 0
+            screen = self._redraw()
+            screen.refresh_leaderboard = True   # the start screen's list follows
+            return screen
+        return self._here_list_key(key)
+
     def _past_list_key(self, key: str) -> Screen | None:
         """Past seasons: 1-8 opens that season, # shows the next page of seasons."""
         if key == "#":
@@ -2097,13 +2110,15 @@ class KioskController:
                 lines += ["", f"Page {page + 1} of {pages}", "#  Next page"]
             return Screen("Saved networks", lines, "prompt", rows=rows)
         if state == HERE_LIST:
-            rows = self.attendance.currently_signed_in()
+            sort = self.attendance.here_sort()
+            rows = self.attendance.currently_signed_in(sort)
             pages = max(1, -(-len(rows) // HERE_PAGE))  # round up
             page = ctx["page"] % pages                  # past the last page: back to the first
             ctx["page"] = page
             people = [self._person_row(r, f"since {r['sign_in_at']:%H:%M}")
                       for r in rows[page * HERE_PAGE:(page + 1) * HERE_PAGE]]
             footer = [f"Page {page + 1} of {pages}", "#  Next page"] if pages > 1 else []
+            footer.append(f"S  Sort: {HERE_SORTS[sort]}")
             return Screen(f"Here now: {len(rows)}", ([] if rows else ["Nobody"]) + footer,
                           "info", rows=people)
         if state == OFF_LIST:

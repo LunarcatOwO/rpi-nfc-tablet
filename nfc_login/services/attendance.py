@@ -30,6 +30,10 @@ SIGNED_IN = "signed_in"
 SIGNED_OUT = "signed_out"
 IGNORED = "ignored"
 
+# How the "here now" lists can be sorted: key -> label on the buttons. Name first: the default.
+HERE_SORTS = {"name": "Name", "team": "Sub-team", "time": "Time in"}
+HERE_SORT_SETTING = "here_sort"
+
 
 class AttendanceError(Exception):
     """A problem that should be shown to the person at the kiosk."""
@@ -201,10 +205,26 @@ class AttendanceService:
             entries = lb.leaderboard(cur, season["id"]) if season else []
         return entries[:limit] if limit else entries
 
-    def currently_signed_in(self) -> list[dict]:
-        """Everyone signed in right now (the "who's here" list)."""
+    def currently_signed_in(self, sort: str | None = None) -> list[dict]:
+        """Everyone signed in right now (the "who's here" list), in the saved order
+        (Name, Sub-team or Time in; see HERE_SORTS) unless ``sort`` names one."""
         with self.db.transaction() as cur:
-            return repo.list_open_sessions(cur)
+            rows = repo.list_open_sessions(cur)
+            if sort not in HERE_SORTS:
+                sort = _here_sort(cur)
+        return sort_here(rows, sort)
+
+    def here_sort(self) -> str:
+        """How the "here now" lists are sorted: a HERE_SORTS key (default "name")."""
+        with self.db.transaction() as cur:
+            return _here_sort(cur)
+
+    def set_here_sort(self, sort: str) -> None:
+        """Save how the "here now" lists are sorted (kept across restarts)."""
+        if sort not in HERE_SORTS:
+            raise AttendanceError("Unknown sort order.")
+        with self.db.transaction() as cur:
+            repo.set_setting(cur, HERE_SORT_SETTING, sort)
 
     # ------------------------------------------------------------ admin corrections
 
@@ -270,3 +290,20 @@ def credited_seconds(sign_in_at: datetime, now: datetime, max_session: timedelta
     if elapsed > max_session:  # forgot to sign out: no credit
         return 0
     return max(0, int(elapsed.total_seconds()))
+
+
+def _here_sort(cur) -> str:
+    saved = repo.get_setting(cur, HERE_SORT_SETTING)
+    return saved if saved in HERE_SORTS else "name"
+
+
+def sort_here(rows: list[dict], sort: str) -> list[dict]:
+    """Open sessions in a "here now" order: by name, by sub-team (then name) or by
+    sign-in time (here longest first). The ID breaks ties, so pages never overlap."""
+    def name(r):
+        return (r["username"].casefold(), r["section"], r["number"], r["id"])
+    if sort == "team":
+        return sorted(rows, key=lambda r: (r["section"], *name(r)))
+    if sort == "time":
+        return sorted(rows, key=lambda r: (r["sign_in_at"], *name(r)))
+    return sorted(rows, key=name)
