@@ -48,6 +48,7 @@ def status_payload(services: Services, sections: list[dict], leaderboard_size: i
     """Everything the live page shows, computed fresh from the database."""
     att = services.attendance
     now = datetime.now()
+    data = att.overview(leaderboard_size)
     here = [{
         "code": r["code"],
         "name": r["username"],
@@ -55,7 +56,7 @@ def status_payload(services: Services, sections: list[dict], leaderboard_size: i
         "team": services.users.team_name(r["section"]),
         "since": r["sign_in_at"].isoformat(),
         "seconds": max(0, int((now - r["sign_in_at"]).total_seconds())),
-    } for r in att.currently_signed_in()]
+    } for r in data.here]
     board = [{
         "rank": e.rank,
         "code": e.code,
@@ -64,9 +65,9 @@ def status_payload(services: Services, sections: list[dict], leaderboard_size: i
         "team": services.users.team_name(e.section),
         "total_seconds": e.total_seconds,
         "total": timefmt.format_duration(e.total_seconds),
-    } for e in att.leaderboard(leaderboard_size)]
+    } for e in data.board]
     return {
-        "season": att.active_season_name(),
+        "season": data.season_name,
         "now": now.isoformat(timespec="seconds"),
         # Teams for grouping the list, plus "No team yet" only if someone needs it.
         "sections": [{"letter": s["letter"], "name": s["name"]} for s in sections]

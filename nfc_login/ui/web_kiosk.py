@@ -253,22 +253,23 @@ class WebKiosk:
         att = self.controller.attendance
         users = self.controller.users
         now = datetime.now()
+        data = att.overview(self.cfg["leaderboard_size"])
         here = [{
             "code": r["code"], "name": r["username"], "letter": r["section"],
             "team": users.team_name(r["section"], short=True),
             "time": timefmt.format_duration(int((now - r["sign_in_at"]).total_seconds())),
-        } for r in att.currently_signed_in()]
+        } for r in data.here]
         board = [{
             "rank": e.rank, "code": e.code, "name": e.username, "letter": e.section,
             "team": users.team_name(e.section, short=True),
             "time": timefmt.format_duration(e.total_seconds),
-        } for e in att.leaderboard(self.cfg["leaderboard_size"])]
+        } for e in data.board]
         # Every team, for the team buttons and colours: key "" = the mentors.
         teams = [{"key": s["key"], "letter": s["letter"], "name": s["name"],
                   "short": s["short"]} for s in users.sections]
         keys = [t for t in teams if t["key"]]
-        return {"season": att.active_season_name(), "here": here, "board": board,
-                "here_sort": att.here_sort(), "sorts": [[k, v] for k, v in HERE_SORTS.items()],
+        return {"season": data.season_name, "here": here, "board": board,
+                "here_sort": data.here_sort, "sorts": [[k, v] for k, v in HERE_SORTS.items()],
                 "keys": keys, "teams": teams, "mentors": self.controller.mentors,
                 "simulated": self.simulated_reader is not None,
                 "sounds": self.cfg.get("sounds", True),

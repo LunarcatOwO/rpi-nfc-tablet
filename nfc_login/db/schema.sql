@@ -98,6 +98,11 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS legacy_id INT UNSIGNED NULL UNIQUE;
 ALTER TABLE tags ADD COLUMN IF NOT EXISTS legacy_key BIGINT UNSIGNED NULL;
 CREATE INDEX IF NOT EXISTS idx_tags_legacy_key ON tags (legacy_key);
 
+-- Season totals (the leaderboard, everyone's rank) read straight from this index.
+CREATE INDEX IF NOT EXISTS idx_sessions_totals ON sessions (user_id, season_id, credited_seconds);
+-- The sign-in log starts at the newest sign-in.
+CREATE INDEX IF NOT EXISTS idx_sessions_sign_in ON sessions (sign_in_at);
+
 -- Small key/value store (admin PIN hash, etc.).
 CREATE TABLE IF NOT EXISTS settings (
     name   VARCHAR(64)  PRIMARY KEY,

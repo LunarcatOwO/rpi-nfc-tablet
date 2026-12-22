@@ -318,21 +318,31 @@ def log_events(cur, user_id: int | None = None, day=None, limit: int = 200) -> l
     a sign-out, the change for an adjustment), reason, and the user's ID and name.
     Optionally only one user and/or one calendar day.
     """
+    # Each part finds its own newest rows first, so a long history isn't all read and
+    # sorted just to show the last few.
+    parts, params = [], []
+    for table, at, columns in (
+        ("sessions", "sign_in_at", "'in' AS kind, sign_in_method AS method,"
+                                   " NULL AS seconds, '' AS reason"),
+        ("sessions", "sign_out_at", "'out', sign_out_method, credited_seconds, ''"),
+        ("adjustments", "created_at", "'adjust', created_via, seconds, reason"),
+    ):
+        where = [f"{at} IS NOT NULL"]
+        if user_id is not None:
+            where.append("user_id = %s")
+            params.append(user_id)
+        if day is not None:
+            where.append(f"{at} >= DATE(%s) AND {at} < DATE(%s) + INTERVAL 1 DAY")
+            params += [day, day]
+        parts.append(f"(SELECT user_id, {at} AS at, {columns}, id FROM {table} "
+                     f"WHERE {' AND '.join(where)} ORDER BY {at} DESC, id DESC LIMIT %s)")
+        params.append(limit)
     cur.execute(
-        "SELECT e.*, u.username, u.section, u.number FROM ("
-        "  SELECT user_id, sign_in_at AS at, 'in' AS kind, sign_in_method AS method,"
-        "         NULL AS seconds, '' AS reason, id FROM sessions"
-        "  UNION ALL"
-        "  SELECT user_id, sign_out_at, 'out', sign_out_method, credited_seconds, '', id"
-        "    FROM sessions WHERE sign_out_at IS NOT NULL"
-        "  UNION ALL"
-        "  SELECT user_id, created_at, 'adjust', created_via, seconds, reason, id"
-        "    FROM adjustments"
-        ") e JOIN users u ON u.id = e.user_id "
-        "WHERE (%s IS NULL OR e.user_id = %s) AND (%s IS NULL OR DATE(e.at) = %s) "
+        "SELECT e.*, u.username, u.section, u.number "
+        f"FROM ({' UNION ALL '.join(parts)}) e JOIN users u ON u.id = e.user_id "
         # A sign-out sorts above the sign-in it closes if both have the same time.
         "ORDER BY e.at DESC, e.kind = 'in', e.id DESC LIMIT %s",
-        (user_id, user_id, day, day, limit),
+        (*params, limit),
     )
     return [with_code(r) for r in cur.fetchall()]
 

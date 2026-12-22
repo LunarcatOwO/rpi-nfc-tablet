@@ -22,6 +22,7 @@ mode = "pi"                     # "pi" for the real reader, "simulated" for a PC
 
 [hardware.nfc]
 interface = "spi"               # how the PN532 is wired: "spi" (fastest), "i2c" or "uart"
+driver = "auto"                 # "auto" uses the fast Rust driver if it can, "python" never does
 spi_cs_pin = 5                  # BCM pin for the PN532's SS line (physical pin 29)
 spi_baudrate = 1000000          # Hz; the PN532 allows up to 5 MHz, lower it for long wires
 uart_port = "/dev/serial0"

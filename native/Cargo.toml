@@ -1,0 +1,29 @@
+# rpi-nfc-tablet: touch NFC sign-in kiosk for a Raspberry Pi 4 B
+# Created by LunarcatOwO (https://github.com/LunarcatOwO)
+# Copyright (C) 2026 LunarcatOwO
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# This program is free software: you can redistribute it and/or modify it
+# under the terms of the GNU General Public License as published by the Free
+# Software Foundation, either version 3 of the License, or (at your option)
+# any later version. It comes WITHOUT ANY WARRANTY; see the LICENSE file.
+
+# The PN532 card reader driver, loaded by nfc_login/hardware/native.py.
+# Build it with scripts/build-native.sh. No dependencies on purpose.
+[package]
+name = "pn532-native"
+version = "1.0.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+authors = ["LunarcatOwO"]
+publish = false
+
+[lib]
+name = "pn532_native"
+crate-type = ["cdylib"]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true

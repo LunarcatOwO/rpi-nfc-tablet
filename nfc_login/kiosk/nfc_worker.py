@@ -21,6 +21,8 @@ from nfc_login.kiosk.controller import KioskController, Screen
 
 log = logging.getLogger(__name__)
 
+STILL_THERE_PAUSE = 0.1   # between looks at a card left on the reader
+
 
 class NfcWorker(threading.Thread):
     """Asks the reader for a card over and over; each new card goes to the controller."""
@@ -69,7 +71,10 @@ class NfcWorker(threading.Thread):
                 present = None  # card taken away: the next tap counts again
                 continue
             if uid == present:
-                continue  # same card still sitting on the reader
+                # Same card still sitting on the reader. It answers at once, so without
+                # a rest this would ask non-stop until someone takes it away.
+                self._stopped.wait(STILL_THERE_PAUSE)
+                continue
             present = uid
             self.last_card = self.last_ok
             try:

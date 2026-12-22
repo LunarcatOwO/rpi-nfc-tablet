@@ -108,13 +108,18 @@ p { margin: 0; }
 /* hero: the start screen, "tap the new card", and busy screens */
 .hero { align-items: center; justify-content: center; gap: 22px; padding: 24px; text-align: center; }
 .ring { width: 180px; height: 180px; border-radius: 50%; display: grid; place-items: center;
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
-  box-shadow: 0 0 0 18px color-mix(in srgb, var(--accent) 5%, transparent),
-              0 0 0 40px color-mix(in srgb, var(--accent) 3%, transparent);
+  position: relative; background: color-mix(in srgb, var(--accent) 10%, transparent); }
+/* Rings around it that breathe: a small and a large pair fading into each other. Endless
+   animations only change opacity and transform, which the GPU does without redrawing. */
+.ring:not(.small)::before, .ring:not(.small)::after { content: ""; position: absolute; inset: 0; border-radius: 50%;
   animation: breathe 3.2s ease-in-out infinite; }
-@keyframes breathe { 50% { box-shadow: 0 0 0 24px color-mix(in srgb, var(--accent) 6%, transparent),
-                                       0 0 0 52px color-mix(in srgb, var(--accent) 2%, transparent); } }
-.ring.small { width: 120px; height: 120px; animation: pop .4s var(--ease); box-shadow: none; }
+.ring::before { box-shadow: 0 0 0 18px color-mix(in srgb, var(--accent) 5%, transparent),
+                            0 0 0 40px color-mix(in srgb, var(--accent) 3%, transparent); }
+.ring::after { box-shadow: 0 0 0 24px color-mix(in srgb, var(--accent) 6%, transparent),
+                           0 0 0 52px color-mix(in srgb, var(--accent) 2%, transparent); }
+.ring:not(.small)::after { animation-delay: -1.6s; }   /* half way: one fades out as the other comes in */
+@keyframes breathe { 50% { opacity: 0; } }
+.ring.small { width: 120px; height: 120px; animation: pop .4s var(--ease); }
 .hero h1 { margin: 0; font-size: 44px; font-weight: 600; letter-spacing: -.015em; }
 .hero p { font-size: 19px; color: var(--muted); max-width: 520px; line-height: 1.4; }
 .hero .acts { margin-top: 8px; }
@@ -193,8 +198,9 @@ p { margin: 0; }
 .livebar .text { flex: 1; color: var(--muted); font-size: 15px; }
 .live { display: inline-flex; align-items: center; gap: 8px; font: 600 12px var(--mono); letter-spacing: .12em;
   text-transform: uppercase; color: var(--success); }
-.live i { width: 8px; height: 8px; border-radius: 50%; background: var(--success); animation: ping 2s infinite; }
-@keyframes ping { 0% { box-shadow: 0 0 0 0 rgba(74,222,128,.6); } 70%, 100% { box-shadow: 0 0 0 8px rgba(74,222,128,0); } }
+.live i { width: 8px; height: 8px; border-radius: 50%; background: var(--success); position: relative; }
+.live i::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: var(--success); animation: ping 2s infinite; }
+@keyframes ping { 0% { opacity: .6; } 70%, 100% { opacity: 0; transform: scale(3); } }
 .gauges { display: grid; grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr)); gap: 1px; background: var(--line);
   border: 1px solid var(--line); border-radius: 14px; overflow: hidden; flex: none; }
 .gauge { background: var(--panel); padding: 12px 16px 14px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
@@ -362,7 +368,7 @@ button.prow:active { background: var(--key); }
 .toast div span { font-size: 15px; color: var(--muted); }
 
 /* "are you sure?" and "is this you?": a box over the screen underneath */
-#veil { position: absolute; inset: 0 -13px; z-index: 5; background: rgba(2,6,23,.78); backdrop-filter: blur(3px); display: none; place-items: center; }
+#veil { position: absolute; inset: 0 -13px; z-index: 5; background: rgba(2,6,23,.86); display: none; place-items: center; }
 body.boxed #veil { display: grid; animation: fade .2s; }
 .dialog { width: 600px; max-width: calc(100% - 48px); border-radius: 18px; padding: 28px;
   background: linear-gradient(170deg, rgba(15,48,88,.85), rgba(2,6,23,0) 55%) var(--bg);
@@ -1253,30 +1259,34 @@ function setSort(by) {
   tapSound();
   side.here_sort = by;   // shows the choice at once; the refresh brings the new order
   drawSortbar();
-  $("list").scrollTop = 0;
-  auto.since = performance.now();
+  scrollFromTop();
   post("/here-sort", { by }).then(loadSide);
 }
-function selectTab(t) { if (t !== tab) { tab = t; tapSound(); renderSide(); $("list").scrollTop = 0; auto.since = performance.now(); fades(); } }
+function selectTab(t) { if (t !== tab) { tab = t; tapSound(); renderSide(); scrollFromTop(); fades(); } }
 
 // A list longer than the panel scrolls by itself (20 px a second, resting 3 s at each
 // end). Touching it pauses that for 20 s.
 const auto = { phase: "top", since: 0, pos: 0, last: 0, pausedUntil: 0 };
+function scrollFromTop() { $("list").scrollTop = 0; Object.assign(auto, { phase: "top", since: performance.now(), pos: 0 }); }
+// Returns how long until there's something to do again: a list that isn't moving costs nothing.
 function autoScroll(now) {
-  requestAnimationFrame(autoScroll);
   const dt = Math.min(now - auto.last, 100) / 1000;
   auto.last = now;
   const box = $("list"), max = box.scrollHeight - box.clientHeight;
-  if (max < 1 || now < auto.pausedUntil) { if (max < 1) Object.assign(auto, { phase: "top", since: now, pos: 0 }); return; }
+  if (max < 1) { Object.assign(auto, { phase: "top", since: now, pos: 0 }); return 1000; }
+  if (now < auto.pausedUntil) return Math.min(auto.pausedUntil - now, 1000);
   if (auto.pausedUntil) { auto.pausedUntil = 0; auto.pos = box.scrollTop; auto.phase = "down"; auto.since = now; }
-  if (auto.phase === "top") { if (now - auto.since > 3000) auto.phase = "down"; }
-  else if (auto.phase === "down") {
-    auto.pos = Math.min(auto.pos + 20 * dt, max);
-    box.scrollTop = auto.pos;
-    if (auto.pos >= max) Object.assign(auto, { phase: "bottom", since: now });
-  } else if (now - auto.since > 3000) { box.scrollTop = 0; Object.assign(auto, { phase: "top", since: now, pos: 0 }); }
+  if (auto.phase !== "down") {
+    if (now - auto.since < 3000) return Math.min(auto.since + 3000 - now, 1000);
+    if (auto.phase === "top") auto.phase = "down";
+    else { scrollFromTop(); return 1000; }
+  }
+  auto.pos = Math.min(auto.pos + 20 * dt, max);
+  box.scrollTop = auto.pos;
+  if (auto.pos >= max) { Object.assign(auto, { phase: "bottom", since: now }); return 1000; }
+  return 50;   // 20 px a second is one pixel each time
 }
-requestAnimationFrame(autoScroll);
+(function next() { setTimeout(next, autoScroll(performance.now())); })();
 for (const type of ["pointerdown", "wheel"]) $("list").addEventListener(type, () => { auto.pausedUntil = performance.now() + 20000; }, { passive: true });
 
 // ---------------------------------------------------------------- drag to scroll
@@ -1409,6 +1419,7 @@ function connect() {
 const clockText = () => new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 const dateText = () => new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
 function tick() {
+  if ($("clock").textContent === clockText()) return;   // only once a minute is there anything to draw
   $("clock").textContent = clockText();
   document.querySelectorAll("[data-clock=time]").forEach(e => { e.textContent = clockText(); });
   document.querySelectorAll("[data-clock=date]").forEach(e => { e.textContent = dateText(); });

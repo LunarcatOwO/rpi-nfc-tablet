@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import threading
 from contextlib import contextmanager
 from importlib import resources
 from typing import Iterator
@@ -20,15 +21,41 @@ import pymysql
 import pymysql.cursors
 
 
-class Database:
-    """Opens a short-lived connection for each unit of work.
+MAX_IDLE = 4   # connections kept open for next time
 
-    That's cheap against a MariaDB on the same Pi, and the kiosk never trips
-    over a connection the server timed out overnight.
+
+class Database:
+    """Lends out a connection for each unit of work, and keeps it for the next one.
+
+    Connecting (the login handshake) costs far more than most queries do. A kept
+    connection is checked before it's used, so one that MariaDB dropped (a restart,
+    or a quiet night) is replaced instead of failing someone's scan.
     """
 
     def __init__(self, settings: dict):
         self.settings = settings
+        self._idle: list[pymysql.connections.Connection] = []
+        self._lock = threading.Lock()
+
+    def _take(self) -> pymysql.connections.Connection:
+        """A connection nobody is using: a kept one that still answers, or a new one."""
+        while True:
+            with self._lock:
+                conn = self._idle.pop() if self._idle else None
+            if conn is None:
+                return self.connect()
+            try:
+                conn.ping(reconnect=False)
+                return conn
+            except (pymysql.err.Error, OSError):
+                _close(conn)
+
+    def _give_back(self, conn: pymysql.connections.Connection) -> None:
+        with self._lock:
+            if len(self._idle) < MAX_IDLE:
+                self._idle.append(conn)
+                return
+        _close(conn)
 
     def connect(self, with_database: bool = True) -> pymysql.connections.Connection:
         kwargs = dict(
@@ -47,16 +74,17 @@ class Database:
     @contextmanager
     def transaction(self) -> Iterator[pymysql.cursors.DictCursor]:
         """Yield a cursor; commit on success, roll back on any error."""
-        conn = self.connect()
+        conn = self._take()
         try:
             with conn.cursor() as cur:
                 yield cur
             conn.commit()
         except BaseException:
-            conn.rollback()
+            # Closing without a commit rolls back, and never reuses a connection that
+            # an error may have left half way through something.
+            _close(conn)
             raise
-        finally:
-            conn.close()
+        self._give_back(conn)
 
     def create_database(self) -> None:
         """Create the database itself if the configured user is allowed to."""
@@ -79,6 +107,13 @@ class Database:
         with self.transaction() as cur:
             for statement in statements:
                 cur.execute(statement)
+
+
+def _close(conn: pymysql.connections.Connection) -> None:
+    try:
+        conn.close()
+    except (pymysql.err.Error, OSError):
+        pass   # already gone
 
 
 def _strip_comments(sql: str) -> str:

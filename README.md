@@ -130,6 +130,15 @@ log, with temperature, free memory and power flags every 5 minutes) and
 `vcgencmd get_throttled` (anything but `0x0` means the power supply dipped or it
 got hot) and `journalctl -b -1 -k | tail -50` for the boot before a reboot.
 
+### The Rust reader driver
+
+Waiting for a card is done by a small Rust library in `native/`, already built
+for the Pi (`nfc_login/hardware/libpn532_native.aarch64.so`), so the Pi doesn't need
+Rust. If it can't start, the kiosk uses the Python driver by itself; `logs/kiosk.log`
+says which one it picked, and `driver = "python"` under `[hardware.nfc]` in
+`config.toml` always uses the Python one. After changing `native/`, run
+`bash scripts/build-native.sh`.
+
 ## Try it without hardware
 
 ```bash

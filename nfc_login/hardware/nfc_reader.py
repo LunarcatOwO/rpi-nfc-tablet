@@ -21,9 +21,13 @@
 
 from __future__ import annotations
 
+import logging
 import time
 
+from nfc_login.hardware import native
 from nfc_login.tags import ndef
+
+log = logging.getLogger(__name__)
 
 # NTAG memory is 4-byte "pages". Pages 0-2 hold the UID and lock bits, page 3
 # the capability container (CC: size, write access), user data starts at 4.
@@ -74,6 +78,16 @@ def classic_data_blocks():
 
 def open_pn532(nfc: dict):
     """Connect to the PN532 the way ``[hardware.nfc]`` says it's wired."""
+    if nfc.get("interface", "spi") == "spi" and nfc.get("driver", "auto") != "python":
+        # The Rust driver first; anything wrong with it and the Python one below is used.
+        try:
+            pn532 = connect(lambda: native.NativePN532(nfc.get("spi_cs_pin", 5),
+                                                       nfc.get("spi_baudrate", 1_000_000)),
+                            "no answer")
+            log.info("NFC reader driver: Rust")
+            return pn532
+        except (RuntimeError, OSError, AttributeError) as exc:
+            log.warning("NFC reader driver: Python (the Rust one didn't work: %s)", exc)
     # Imported here so the rest of the app runs on machines without Blinka.
     import board
     import busio

@@ -78,6 +78,16 @@ class ScanResult:
     notes: list[str] = field(default_factory=list)
 
 
+@dataclass
+class Overview:
+    """What the side panel and the live web page show."""
+
+    season_name: str
+    here: list[dict]               # open sessions, in the saved order
+    here_sort: str
+    board: list[lb.LeaderboardEntry]
+
+
 class AttendanceService:
     """Signs people in and out and works out their hours from database times."""
 
@@ -204,6 +214,16 @@ class AttendanceService:
             season = repo.get_active_season(cur)
             entries = lb.leaderboard(cur, season["id"]) if season else []
         return entries[:limit] if limit else entries
+
+    def overview(self, limit: int | None = None) -> Overview:
+        """Who's here and the leaderboard, read together: the screen asks every few seconds."""
+        with self.db.transaction() as cur:
+            season = repo.get_active_season(cur)
+            entries = lb.leaderboard(cur, season["id"]) if season else []
+            sort = _here_sort(cur)
+            here = sort_here(repo.list_open_sessions(cur), sort)
+        return Overview(season["name"] if season else "-", here, sort,
+                        entries[:limit] if limit else entries)
 
     def currently_signed_in(self, sort: str | None = None) -> list[dict]:
         """Everyone signed in right now (the "who's here" list), in the saved order

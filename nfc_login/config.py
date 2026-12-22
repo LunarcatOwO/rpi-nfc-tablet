@@ -36,6 +36,7 @@ DEFAULTS: dict = {
         # most reliable on a Pi 4: I2C clock stretching garbles replies and UART
         # needs Bluetooth moved off the serial port. "i2c" and "uart" still work.
         "nfc": {
+            "driver": "auto",       # the Rust driver when it works; "python" = never
             "interface": "spi",
             "spi_cs_pin": 5,           # BCM pin for the PN532's SS (physical pin 29)
             "spi_baudrate": 1_000_000, # Hz; the PN532 allows up to 5 MHz
