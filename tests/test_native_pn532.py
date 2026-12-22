@@ -46,6 +46,8 @@ class Chip:
         self.polls = 0               # "ready yet?" questions
         self.busy = 2                # how many of those an answer takes
         self.dead = False            # doesn't answer at all
+        self.no_sam = False          # never answers the settings command
+        self.says_none = False       # answers "no cards" instead of waiting for one
         self.garble = False          # flips a bit in every answer
         self._selected = False
         self._mode = None
@@ -100,7 +102,9 @@ class Chip:
         if command == 0x02:
             return bytes(FIRMWARE)
         if command == 0x14:
-            return b""
+            return None if self.no_sam else b""
+        if command == 0x4A and self.says_none:
+            return b"\x00"
         if command == 0x4A:
             if self.uid is None:
                 return None
@@ -199,6 +203,20 @@ def test_no_card_times_out_and_the_next_poll_still_works(lib):
     assert 20 < chip.polls < 100      # quick at first, then every 5 ms (not every 1 ms)
     chip.uid = b"\x22\xdd\x51\xc1"
     assert pn532.read_passive_target(timeout=0.3) == chip.uid
+
+
+def test_an_answer_of_no_cards_is_just_no_card(lib):
+    chip = Chip(None)
+    pn532 = rust(lib, chip)
+    chip.says_none = True
+    assert pn532.read_passive_target(timeout=0.1) is None
+
+
+def test_a_reader_that_refuses_its_settings_doesnt_start(lib):
+    chip = Chip(None)
+    chip.no_sam = True
+    with pytest.raises(RuntimeError, match="settings"):
+        rust(lib, chip)
 
 
 def test_a_silent_or_garbled_reader_is_an_error_not_a_hang(lib):

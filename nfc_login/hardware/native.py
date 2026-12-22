@@ -124,12 +124,13 @@ class NativePN532:
 
     def SAM_configuration(self) -> None:   # noqa: N802 (the Adafruit name)
         # Normal mode, 1 s timeout, IRQ pin on.
-        self._command(SAM_CONFIGURATION, bytes([0x01, 0x14, 0x01]))
+        if self._command(SAM_CONFIGURATION, bytes([0x01, 0x14, 0x01])) is None:
+            raise RuntimeError("the PN532 didn't confirm its settings")
 
     def read_passive_target(self, timeout: float = 1) -> bytes | None:
         """Wait for a card; its UID, or None if there isn't one."""
         reply = self._command(IN_LIST_PASSIVE_TARGET, b"\x01\x00", 64, timeout)
-        if reply is None:
+        if reply is None or reply[:1] == b"\x00":   # no answer yet, or "no cards"
             return None
         # card count, card number, SENS_RES (2), SEL_RES, UID length, UID
         if len(reply) < 6 or reply[0] != 1 or reply[5] > 7 or len(reply) < 6 + reply[5]:
